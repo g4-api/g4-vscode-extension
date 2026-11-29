@@ -52,14 +52,14 @@
     "stages": [
         {
             "reference": {
-                "description": "A container that holds jobs, each comprising specific actions, to structure and manage the sequential automation flow.",
+                "description": "",
                 "id": "22defb46d5d3d4",
                 "name": "{productTm} Default Stage"
             },
             "jobs": [
                 {
                     "reference": {
-                        "description": "A container that holds actions, organizing and executing them as part of a job within a stage.",
+                        "description": "",
                         "id": "1f698489bb5ead",
                         "name": "{productTm} Default Job"
                     },
