@@ -60,6 +60,7 @@ Each card shows the driver in its title, for example `machine-a - UiaDriver`. Op
 | **Recorder Port** | `port` | The port of the recorder service |
 | **Mode** | `mode` | How a click is stored. See Step 3 |
 | **Use Offset** | `useOffset` | Keeps where inside the element you clicked. See Step 4 |
+| **Target**, **Show a Frame Around the Target**, **Offer Assertions**, **Wait Before the Assertion Chip** | `target`, `frame.enabled`, `assertions.enabled`, `assertions.waitMilliseconds` | UIA cards only. The frame around the element you point at, and the **+ Assert** chip that adds an assertion step while you record |
 | **Leave the DOM Context Out of the Recorded Flow** | `excludeDomContext` | Removes the markup snapshot the Hub adds to browser actions. On by default. See Step 5 |
 | **Leave Out of the Recorded Flow** | `excludeEvents` | Actions removed from this machine's flow when you stop. See Step 5 |
 

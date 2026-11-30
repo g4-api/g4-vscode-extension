@@ -191,6 +191,11 @@ In the real file, `runFolder` is the full path. `outcome` is one of `completed`,
 
 The process ids belong to this VS Code window, so your own clicks in it never enter a flow. The file also carries the `thinkTimeSettings` of each recorder when your settings define them.
 
+A UIA recorder whose settings name `target`, `frame` or `assertions` also gets an `options` object, for example
+`"options": { "target": "Hover", "frame": { "enabled": true } }`. The Hub sends it to the recorder, which then frames
+the element and offers the assertion chip the way your settings say. A recorder without those settings gets no
+`options`, and its own `assertions.json` decides.
+
 `recorderEventFilters` copies each recorder's `excludeEvents` and `excludeDomContext` from your settings. It is never sent to the Hub. A missing `excludeDomContext` removes the Hub's markup snapshot from the saved flow, like a manifest without the setting. When a stop removes actions, the helper reports how many, for example `(10 actions, 1 excluded)`.
 
 ---

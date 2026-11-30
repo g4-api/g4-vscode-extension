@@ -263,6 +263,34 @@ To change what the snapshot holds, or to stop the recorder from taking it, open 
 
 ---
 
+## Step 8: `target`, `frame` and `assertions` — the UIA frame and the assertion chip
+
+While you record, the UIA recorder draws a frame around the element it targets. When the pointer rests on an
+element, a **+ Assert** chip appears above it. The chip opens a small builder that adds an assertion step, which the
+Hub writes as an `Assert` action in the flow.
+
+```json
+"target": "Hover",
+"frame": { "enabled": true },
+"assertions": { "enabled": true, "waitMilliseconds": 1500 }
+```
+
+- **`target`**: `Hover` frames the element under the pointer, `Focused` the element with keyboard focus, and `Both`
+  whichever changed last.
+- **`frame.enabled`**: draws the frame.
+- **`assertions.enabled`**: offers the chip.
+- **`assertions.waitMilliseconds`**: how long the pointer rests on an element before the chip appears. The recorder
+  raises a value below `250`.
+- VS Code sends the values to the recorder through the Hub when recording starts, for this session only. A key you
+  remove is not sent, so the recorder's own `assertions.json` decides it.
+- The conditions and operators the builder offers come from the recorder's `assertions.json`, not from the manifest.
+- To keep assertions out of a flow, list `Assert` in `excludeEvents`.
+
+> **💡 Tip:** The builder never records its own clicks and keys, and it returns focus to your application when it
+> closes.
+
+---
+
 ## ✔ Check your work
 
 - [ ] Top-level `enabled` is `true`, and each recorder you record with has `enabled: true` (a new project ships them all off)
@@ -273,6 +301,7 @@ To change what the snapshot holds, or to stop the recorder from taking it, open 
 - [ ] Any pre- or post-script uses a `shell` your machine has, and exits with `0`
 - [ ] The Chromium recorder lists `SubmitForm` in `excludeEvents`, so a submit click records one action
 - [ ] `excludeDomContext` is `true` (or missing) unless you want the markup snapshot in your flows
+- [ ] The UIA recorder's `target`, `frame` and `assertions` fit how you want to add assertions while recording
 
 ---
 
