@@ -63,6 +63,14 @@ export class Global {
                         "useOffset": false,
                         "excludeDomContext": true,
                         "excludeEvents": [],
+                        "target": "Hover",
+                        "frame": {
+                            "enabled": true
+                        },
+                        "assertions": {
+                            "enabled": true,
+                            "waitMilliseconds": 1500
+                        },
                         "schema": "http",
                         "host": "localhost",
                         "port": "9955",

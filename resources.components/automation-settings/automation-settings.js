@@ -60,6 +60,16 @@ const RECORDER_MODE_CHOICES = [
 // Tooltip shown on the per-recorder mode dropdown.
 const RECORDER_MODE_TITLE = 'This value only applies to UIA recorders and is ignored by other recorders.';
 
+// Elements the UIA recorder frames and offers assertions for. Values must match the recorder's target modes.
+const RECORDER_TARGET_CHOICES = [
+    { value: 'Hover', text: 'Element under the pointer' },
+    { value: 'Focused', text: 'Element with keyboard focus' },
+    { value: 'Both', text: 'Whichever changed last' }
+];
+
+// Shortest dwell the UIA recorder accepts before it offers the assertion chip; shorter values are raised to it.
+const RECORDER_WAIT_MINIMUM_MILLISECONDS = 250;
+
 // Interpreters offered for a recorder's pre/post scripts. Values must match the shells the
 // extension's recorder script runner supports.
 const RECORDER_SHELL_CHOICES = [
@@ -160,6 +170,14 @@ globalThis.DEFAULTS = {
                     "useOffset": false,
                     "excludeDomContext": true,
                     "excludeEvents": [],
+                    "target": "Hover",
+                    "frame": {
+                        "enabled": true
+                    },
+                    "assertions": {
+                        "enabled": true,
+                        "waitMilliseconds": 1500
+                    },
                     "schema": "http",
                     "host": "localhost",
                     "port": "9955",
@@ -202,6 +220,14 @@ globalThis.DEFAULTS = {
                     "useOffset": false,
                     "excludeDomContext": true,
                     "excludeEvents": [],
+                    "target": "Hover",
+                    "frame": {
+                        "enabled": true
+                    },
+                    "assertions": {
+                        "enabled": true,
+                        "waitMilliseconds": 1500
+                    },
                     "schema": "http",
                     "host": "localhost",
                     "port": "9955",
@@ -3172,6 +3198,11 @@ function writeRecorderCard(recorder, index) {
     const postScriptReason = isPostFlagged ? getUnsafeScriptReason(recorder?.postScript?.script) : '';
     const scriptAttributes = (phase) => ({ recorderIndex: index, phase });
 
+    // Only UIA recorders draw the frame and offer assertions, so other recorder families get no overlay fields.
+    const overlayFields = isUiaRecorder
+        ? writeRecorderOverlayFields(base)
+        : '';
+
     // A foldable card (closed by default): identity, driver parameters, pacing, and the pre/post
     // script controls.
     return `
@@ -3218,6 +3249,7 @@ function writeRecorderCard(recorder, index) {
         label: 'Use Offset',
         hint: 'Adds the recorded pointer offset (--OffsetX/--OffsetY) to mouse actions. Applies to User32 capture mode.'
     })}
+        ${overlayFields}
         <div class="settings-subheader">Driver Parameters</div>
         ${writeDriverParameters(`${base}.driverParameters`, 'recorders', `recorder-${index}`)}
         <div class="settings-subheader">Pacing Between Actions</div>
@@ -3310,6 +3342,49 @@ function writeRecorderCard(recorder, index) {
     })}
         <div id="err-postScript-${index}" class="settings-error" data-test-id="recorder-${index}-post-script-error-message">${getEscapedText(postScriptReason)}</div>
     </g4-card>`;
+}
+
+/**
+ * Builds the "Element Frame and Assertions" fields of a UIA recorder card: the targeted element, the frame switch,
+ * the assertion switch, and the wait before the assertion chip appears.
+ *
+ * Behavior:
+ * - Rendered only for UIA recorders; other recorder families have no overlay.
+ * - The values are sent to the recorder through the Hub when recording starts. A field removed from the manifest is
+ *   not sent, so the recorder's own assertions.json decides it; an empty wait removes the setting.
+ *
+ * @param {string} base - The card's state path, for example settings.recorderSettings.recorders.0.
+ * @returns {string} HTML markup for the overlay fields.
+ */
+function writeRecorderOverlayFields(base) {
+    // Group the overlay fields under their own heading, between the capture mode and the driver parameters.
+    return `
+        <div class="settings-subheader">Element Frame and Assertions</div>
+        ${writeSelect({
+        path: `${base}.target`,
+        label: 'Target',
+        choices: RECORDER_TARGET_CHOICES,
+        hint: 'The element the recorder frames and offers assertions for while recording.'
+    })}
+        ${writeToggle({
+        path: `${base}.frame.enabled`,
+        label: 'Show a Frame Around the Target',
+        hint: 'Draws a click-through frame around the targeted element while recording.'
+    })}
+        ${writeToggle({
+        path: `${base}.assertions.enabled`,
+        label: 'Offer Assertions',
+        hint: 'Shows a "+ Assert" chip above the target after the pointer rests on it. The chip opens a builder that records an assertion step.'
+    })}
+        ${writeText({
+        path: `${base}.assertions.waitMilliseconds`,
+        label: 'Wait Before the Assertion Chip',
+        suffix: '(milliseconds)',
+        type: 'number',
+        minimum: RECORDER_WAIT_MINIMUM_MILLISECONDS,
+        isOptional: true,
+        hint: 'How long the pointer rests on an element before the chip appears. Empty uses the recorder default.'
+    })}`;
 }
 
 /**

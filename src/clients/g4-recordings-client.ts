@@ -316,11 +316,60 @@ export interface RecorderSettings {
     /** UIA capture mode: `standard`, `user32`, or `coordinate`; Chromium always records in standard mode. */
     mode: string;
 
+    /**
+     * The recorder overlay options the Hub forwards to the recorder when the connection opens.
+     *
+     * @remarks
+     * Absent when the manifest names none of them, so the recorder's own configuration file decides. A recorder
+     * without the overlay ignores them.
+     */
+    options?: RecorderOverlayOptions;
+
     /** Waits inserted between recorded actions; disabled settings insert none. */
     thinkTimeSettings: ThinkTimeSettings;
 
     /** Whether User32 clicks keep the element-relative pointer offset. */
     useOffset: boolean;
+}
+
+/**
+ * The recorder overlay options of one recorder: the targeted element, the frame switch and the assertion chip.
+ *
+ * @remarks
+ * Mirrors the recorder's runtime options contract. Every field is optional: a missing field keeps the value from
+ * the recorder's `assertions.json`. The assertion vocabulary itself is never sent; the recorder owns it.
+ */
+export interface RecorderOverlayOptions {
+    /** The assertion chip settings, or absent to keep the recorder's values. */
+    assertions?: RecorderOverlayAssertionOptions;
+
+    /** The frame settings, or absent to keep the recorder's value. */
+    frame?: RecorderOverlayFrameOptions;
+
+    /** The targeted element: `Hover`, `Focused` or `Both`; absent keeps the recorder's value. */
+    target?: string;
+}
+
+/**
+ * The assertion chip settings of the recorder overlay.
+ */
+export interface RecorderOverlayAssertionOptions {
+    /** Whether the assertion chip is offered; absent keeps the recorder's value. */
+    enabled?: boolean;
+
+    /**
+     * How long, in milliseconds, the pointer rests on an element before the chip appears; absent keeps the
+     * recorder's value.
+     */
+    waitMilliseconds?: number;
+}
+
+/**
+ * The frame settings of the recorder overlay.
+ */
+export interface RecorderOverlayFrameOptions {
+    /** Whether the frame is drawn around the targeted element; absent keeps the recorder's value. */
+    enabled?: boolean;
 }
 
 /**

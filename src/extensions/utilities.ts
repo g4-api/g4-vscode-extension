@@ -9,6 +9,11 @@ import { Global } from '../constants/global';
 
 import { LogSettings } from '../logging/logger-base';
 
+import type {
+    RecorderOverlayAssertionOptions,
+    RecorderOverlayOptions
+} from '../clients/g4-recordings-client';
+
 import type { RecorderOptions } from '../services/g4-recording-service';
 import { G4BrandingService } from '../services/g4-branding-service';
 import { G4RecordedEventsFilter } from '../services/g4-recorded-events-filter';
@@ -818,6 +823,7 @@ export class Utilities {
                 baseUrl: url,
                 driverParameters: item.driverParameters,
                 mode: item.mode || 'standard',
+                overlayOptions: this.resolveOverlayOptions(item),
                 enabled: item.enabled ?? false,
                 excludeDomContext: item.excludeDomContext !== false,
                 excludeEvents: G4RecordedEventsFilter.convertToEventExclusions(item.excludeEvents),
@@ -873,6 +879,55 @@ export class Utilities {
 
         // Return the normalized manifest file path.
         return manifest;
+    }
+
+    /**
+     * Resolves the recorder overlay options of one manifest recorder entry: `target`, `frame.enabled`,
+     * `assertions.enabled` and `assertions.waitMilliseconds`.
+     *
+     * @remarks
+     * Compute-only: reads the entry and returns a new object. Only the fields the manifest sets with the expected type
+     * are copied, so a missing or mistyped field is never sent and the recorder's own `assertions.json` decides it.
+     * The recorder validates the values; the extension only shapes them.
+     *
+     * @param item - One entry of `settings.recorderSettings.recorders`.
+     * @returns The options to send, or `undefined` when the entry names none of them.
+     */
+    public static resolveOverlayOptions(item: any): RecorderOverlayOptions | undefined {
+        // Copy the target and the frame switch when the manifest sets them.
+        const overlayOptions: RecorderOverlayOptions = {};
+        const target = item?.target;
+        const isTargetSet = typeof target === 'string' && target.trim().length > 0;
+
+        if (isTargetSet) {
+            overlayOptions.target = target.trim();
+        }
+
+        if (typeof item?.frame?.enabled === 'boolean') {
+            overlayOptions.frame = { enabled: item.frame.enabled };
+        }
+
+        // Copy the assertion switch and a finite wait, rounded to whole milliseconds as the recorder expects.
+        const assertions: RecorderOverlayAssertionOptions = {};
+        const waitMilliseconds = item?.assertions?.waitMilliseconds;
+        const isWaitSet = typeof waitMilliseconds === 'number' && Number.isFinite(waitMilliseconds);
+
+        if (typeof item?.assertions?.enabled === 'boolean') {
+            assertions.enabled = item.assertions.enabled;
+        }
+
+        if (isWaitSet) {
+            assertions.waitMilliseconds = Math.round(waitMilliseconds);
+        }
+
+        if (Object.keys(assertions).length > 0) {
+            overlayOptions.assertions = assertions;
+        }
+
+        // Send nothing when the manifest names no option, so the request body of older manifests stays unchanged.
+        return Object.keys(overlayOptions).length > 0
+            ? overlayOptions
+            : undefined;
     }
 
     /**
