@@ -4,6 +4,8 @@ import {
 } from '../clients/g4-recordings-client';
 
 import type {
+    RecorderOverlayOptions,
+    RecorderSettings,
     RecorderStatus,
     RecordingJob,
     RecordingStatus
@@ -96,6 +98,30 @@ export class G4RecordingService {
     }
 
     /**
+     * Converts a manifest recorder into the recorder entry of a Hub start request.
+     *
+     * @remarks
+     * Compute-only, and shared by the manual start and the autonomous `recording-request.json`, so both send the same
+     * body. Scripts and event exclusions stay local and are never sent. The overlay options are copied only when the
+     * manifest names them: an undefined field is left out of the JSON body, so the recorder's own configuration
+     * decides.
+     *
+     * @param recorder - The recorder resolved from the project manifest.
+     * @returns The recorder entry the Hub reads.
+     */
+    public static convertToRecorderSettings(recorder: RecorderOptions): RecorderSettings {
+        return {
+            baseUrl: recorder.baseUrl,
+            driverParameters: recorder.driverParameters,
+            enabled: true,
+            mode: recorder.mode,
+            options: recorder.overlayOptions,
+            thinkTimeSettings: recorder.thinkTimeSettings,
+            useOffset: recorder.useOffset
+        };
+    }
+
+    /**
      * Finds the latest Hub status of one recorder.
      *
      * @remarks
@@ -146,15 +172,8 @@ export class G4RecordingService {
 
         const client = this.getClient();
 
-        // Describe the session to the Hub; scripts stay local and are never sent.
-        const recorders = options.recorders.map(recorder => ({
-            baseUrl: recorder.baseUrl,
-            driverParameters: recorder.driverParameters,
-            enabled: true,
-            mode: recorder.mode,
-            thinkTimeSettings: recorder.thinkTimeSettings,
-            useOffset: recorder.useOffset
-        }));
+        // Describe the session to the Hub with the shared conversion; scripts stay local and are never sent.
+        const recorders = options.recorders.map(recorder => G4RecordingService.convertToRecorderSettings(recorder));
 
         const status = await client.startRecording({
             authentication: options.authentication,
@@ -376,6 +395,12 @@ export interface RecorderOptions {
 
     /** UIA capture mode: `standard`, `user32`, or `coordinate`. */
     mode: string;
+
+    /**
+     * The recorder overlay options sent to the recorder through the Hub, or absent when the manifest names none, so
+     * the recorder's own configuration file decides.
+     */
+    overlayOptions?: RecorderOverlayOptions;
 
     /** Script run after the session stops, optionally inserted before the recorder's last CloseBrowser. */
     postScript: RecorderScriptOptions;

@@ -183,6 +183,12 @@ Each recorder card holds these fields, under `settings.recorderSettings.recorder
 | Recorder Port | `port` | `9955` | Stored as text. |
 | Mode | `mode` | `standard` | `standard`, `user32` or `coordinate`. Only the UIA driver uses it. The list is disabled for other drivers, and Save sets their mode to `standard`. |
 | Use Offset | `useOffset` | off | Adds the recorded pointer offset to mouse actions. Applies to User32 capture. |
+| Target | `target` | `Hover` | UIA cards only. The element the recorder frames and offers assertions and waits for: under the pointer (`Hover`), with keyboard focus (`Focused`), or whichever changed last (`Both`). |
+| Show a Frame Around the Target | `frame.enabled` | on | UIA cards only. Draws a click-through frame around the target while recording. |
+| Offer Assertions | `assertions.enabled` | on | UIA cards only. Shows a **+ Assert** part on the chip above the target, which opens the builder for an assertion. |
+| Wait Before the Chip | `assertions.waitMilliseconds` | `1500` | UIA cards only. Milliseconds the pointer rests on an element before the chip appears. Empty removes the key, so the recorder's `assertions.json` decides. |
+| Offer Waits | `waits.enabled` | on | UIA cards only. Shows a **+ Wait** part on the chip, which opens the builder for a `WaitFlow` step that holds replay until its condition is met. |
+| Default Wait Timeout | `waits.timeoutMilliseconds` | `10000` | UIA cards only. Milliseconds the wait builder suggests; each wait can change it. No upper limit. Empty removes the key, so the recorder's `assertions.json` decides. |
 | Driver, Driver Service URL or Path, Capabilities | `driverParameters.*` | UIA driver | The same fields as [Default Browser](#default-browser). The first machine starts at `http://localhost:5555/wd/hub`. |
 | Pause Like a Human Between Actions | `thinkTimeSettings.enabled` | on for the first machine | Off replays as fast as possible. |
 | Shortest Pause | `thinkTimeSettings.minThinkTime` | `2000` | Milliseconds. Shorter pauses are raised to it. |
