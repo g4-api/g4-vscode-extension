@@ -263,28 +263,35 @@ To change what the snapshot holds, or to stop the recorder from taking it, open 
 
 ---
 
-## Step 8: `target`, `frame` and `assertions` — the UIA frame and the assertion chip
+## Step 8: `target`, `frame`, `assertions` and `waits` — the UIA frame and the assert and wait chip
 
 While you record, the UIA recorder draws a frame around the element it targets. When the pointer rests on an
-element, a **+ Assert** chip appears above it. The chip opens a small builder that adds an assertion step, which the
-Hub writes as an `Assert` action in the flow.
+element, a chip appears above it with a **+ Assert** part and a **+ Wait** part. Each part opens a small builder.
+**+ Assert** adds an assertion step, which the Hub writes as an `Assert` action in the flow. **+ Wait** adds a wait
+step with a timeout, which the Hub writes as a `WaitFlow` action that holds replay until the condition is met.
 
 ```json
 "target": "Hover",
 "frame": { "enabled": true },
-"assertions": { "enabled": true, "waitMilliseconds": 1500 }
+"assertions": { "enabled": true, "waitMilliseconds": 1500 },
+"waits": { "enabled": true, "timeoutMilliseconds": 10000 }
 ```
 
 - **`target`**: `Hover` frames the element under the pointer, `Focused` the element with keyboard focus, and `Both`
   whichever changed last.
 - **`frame.enabled`**: draws the frame.
-- **`assertions.enabled`**: offers the chip.
-- **`assertions.waitMilliseconds`**: how long the pointer rests on an element before the chip appears. The recorder
-  raises a value below `250`.
+- **`assertions.enabled`**: offers the **+ Assert** part.
+- **`assertions.waitMilliseconds`**: how long the pointer rests on an element before the chip appears. Both parts
+  share it. The recorder raises a value below `250`.
+- **`waits.enabled`**: offers the **+ Wait** part.
+- **`waits.timeoutMilliseconds`**: the timeout the wait builder suggests. Each wait can change it, and there is no
+  upper limit, so a wait of 15 minutes or more is fine. The recorder rejects `0` or less.
 - VS Code sends the values to the recorder through the Hub when recording starts, for this session only. A key you
   remove is not sent, so the recorder's own `assertions.json` decides it.
 - The conditions and operators the builder offers come from the recorder's `assertions.json`, not from the manifest.
-- To keep assertions out of a flow, list `Assert` in `excludeEvents`.
+  Assertions and waits share them.
+- To keep assertions out of a flow, list `Assert` in `excludeEvents`. Do not list `WaitFlow` to drop waits: the
+  think-time pauses are `WaitFlow` actions too, so both would go. Turn `waits.enabled` off instead.
 
 > **💡 Tip:** The builder never records its own clicks and keys, and it returns focus to your application when it
 > closes.
@@ -301,7 +308,7 @@ Hub writes as an `Assert` action in the flow.
 - [ ] Any pre- or post-script uses a `shell` your machine has, and exits with `0`
 - [ ] The Chromium recorder lists `SubmitForm` in `excludeEvents`, so a submit click records one action
 - [ ] `excludeDomContext` is `true` (or missing) unless you want the markup snapshot in your flows
-- [ ] The UIA recorder's `target`, `frame` and `assertions` fit how you want to add assertions while recording
+- [ ] The UIA recorder's `target`, `frame`, `assertions` and `waits` fit how you add assertions and waits
 
 ---
 
