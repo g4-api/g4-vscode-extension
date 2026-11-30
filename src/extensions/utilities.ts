@@ -11,7 +11,8 @@ import { LogSettings } from '../logging/logger-base';
 
 import type {
     RecorderOverlayAssertionOptions,
-    RecorderOverlayOptions
+    RecorderOverlayOptions,
+    RecorderOverlayWaitOptions
 } from '../clients/g4-recordings-client';
 
 import type { RecorderOptions } from '../services/g4-recording-service';
@@ -883,12 +884,12 @@ export class Utilities {
 
     /**
      * Resolves the recorder overlay options of one manifest recorder entry: `target`, `frame.enabled`,
-     * `assertions.enabled` and `assertions.waitMilliseconds`.
+     * `assertions.enabled`, `assertions.waitMilliseconds`, `waits.enabled` and `waits.timeoutMilliseconds`.
      *
      * @remarks
      * Compute-only: reads the entry and returns a new object. Only the fields the manifest sets with the expected type
      * are copied, so a missing or mistyped field is never sent and the recorder's own `assertions.json` decides it.
-     * The recorder validates the values; the extension only shapes them.
+     * The recorder validates the values, including a wait timeout of zero or less; the extension only shapes them.
      *
      * @param item - One entry of `settings.recorderSettings.recorders`.
      * @returns The options to send, or `undefined` when the entry names none of them.
@@ -922,6 +923,23 @@ export class Utilities {
 
         if (Object.keys(assertions).length > 0) {
             overlayOptions.assertions = assertions;
+        }
+
+        // Copy the wait switch and a finite timeout, rounded to whole milliseconds; no upper limit applies.
+        const waits: RecorderOverlayWaitOptions = {};
+        const timeoutMilliseconds = item?.waits?.timeoutMilliseconds;
+        const isTimeoutSet = typeof timeoutMilliseconds === 'number' && Number.isFinite(timeoutMilliseconds);
+
+        if (typeof item?.waits?.enabled === 'boolean') {
+            waits.enabled = item.waits.enabled;
+        }
+
+        if (isTimeoutSet) {
+            waits.timeoutMilliseconds = Math.round(timeoutMilliseconds);
+        }
+
+        if (Object.keys(waits).length > 0) {
+            overlayOptions.waits = waits;
         }
 
         // Send nothing when the manifest names no option, so the request body of older manifests stays unchanged.

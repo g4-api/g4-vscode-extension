@@ -333,11 +333,13 @@ export interface RecorderSettings {
 }
 
 /**
- * The recorder overlay options of one recorder: the targeted element, the frame switch and the assertion chip.
+ * The recorder overlay options of one recorder: the targeted element, the frame switch, the assertion chip part and
+ * the wait chip part.
  *
  * @remarks
  * Mirrors the recorder's runtime options contract. Every field is optional: a missing field keeps the value from
- * the recorder's `assertions.json`. The assertion vocabulary itself is never sent; the recorder owns it.
+ * the recorder's `assertions.json`. The assertion vocabulary itself is never sent; the recorder owns it, and waits
+ * use the same vocabulary.
  */
 export interface RecorderOverlayOptions {
     /** The assertion chip settings, or absent to keep the recorder's values. */
@@ -348,6 +350,9 @@ export interface RecorderOverlayOptions {
 
     /** The targeted element: `Hover`, `Focused` or `Both`; absent keeps the recorder's value. */
     target?: string;
+
+    /** The wait chip settings, or absent to keep the recorder's values. */
+    waits?: RecorderOverlayWaitOptions;
 }
 
 /**
@@ -370,6 +375,23 @@ export interface RecorderOverlayAssertionOptions {
 export interface RecorderOverlayFrameOptions {
     /** Whether the frame is drawn around the targeted element; absent keeps the recorder's value. */
     enabled?: boolean;
+}
+
+/**
+ * The wait chip settings of the recorder overlay.
+ *
+ * @remarks
+ * A recorded wait becomes a `WaitFlow` step that holds replay until its condition is met or its timeout ends.
+ */
+export interface RecorderOverlayWaitOptions {
+    /** Whether the "+ Wait" chip part is offered; absent keeps the recorder's value. */
+    enabled?: boolean;
+
+    /**
+     * The timeout, in milliseconds, the wait builder suggests; absent keeps the recorder's value. There is no upper
+     * limit, and the recorder rejects a value of zero or less.
+     */
+    timeoutMilliseconds?: number;
 }
 
 /**

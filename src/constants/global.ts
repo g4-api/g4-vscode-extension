@@ -71,6 +71,10 @@ export class Global {
                             "enabled": true,
                             "waitMilliseconds": 1500
                         },
+                        "waits": {
+                            "enabled": true,
+                            "timeoutMilliseconds": 10000
+                        },
                         "schema": "http",
                         "host": "localhost",
                         "port": "9955",

@@ -32,19 +32,44 @@ const newRecorder = (overlayOptions: RecorderOptions['overlayOptions']): Recorde
 });
 
 describe('Utilities.resolveOverlayOptions', () => {
-    it('copies the target, the frame switch, and both assertion settings of a complete entry', () => {
+    it('copies the target, the frame switch, and the assertion and wait settings of a complete entry', () => {
         // A new-project UIA entry carries every overlay field.
         const options = Utilities.resolveOverlayOptions({
             assertions: { enabled: false, waitMilliseconds: 900 },
             frame: { enabled: true },
-            target: ' Focused '
+            target: ' Focused ',
+            waits: { enabled: true, timeoutMilliseconds: 10000 }
         });
 
         assert.deepEqual(options, {
             assertions: { enabled: false, waitMilliseconds: 900 },
             frame: { enabled: true },
-            target: 'Focused'
+            target: 'Focused',
+            waits: { enabled: true, timeoutMilliseconds: 10000 }
         });
+    });
+
+    it('keeps a wait timeout of any length and rounds it to whole milliseconds', () => {
+        // A 15 minute wait has no upper limit; a fractional value is rounded as the recorder expects.
+        const longWait = Utilities.resolveOverlayOptions({ waits: { timeoutMilliseconds: 900000 } });
+        const fractionalWait = Utilities.resolveOverlayOptions({ waits: { timeoutMilliseconds: 2500.4 } });
+
+        assert.deepEqual(longWait, { waits: { timeoutMilliseconds: 900000 } });
+        assert.deepEqual(fractionalWait, { waits: { timeoutMilliseconds: 2500 } });
+    });
+
+    it('sends a zero wait timeout unchanged, so the recorder reports the rejection', () => {
+        // The recorder owns validation; the extension never drops a typed number it cannot use.
+        const options = Utilities.resolveOverlayOptions({ waits: { timeoutMilliseconds: 0 } });
+
+        assert.deepEqual(options, { waits: { timeoutMilliseconds: 0 } });
+    });
+
+    it('leaves out a mistyped wait switch and a timeout that is not a finite number', () => {
+        // Hand-edited values: a quoted switch and text where a number belongs.
+        const options = Utilities.resolveOverlayOptions({ waits: { enabled: 'no', timeoutMilliseconds: '10000' } });
+
+        assert.equal(options, undefined);
     });
 
     it('returns nothing for an entry without overlay fields, so older manifests send the same body', () => {
@@ -75,14 +100,16 @@ describe('Utilities.resolveOverlayOptions', () => {
 
 describe('G4RecordingService.convertToRecorderSettings', () => {
     it('sends the overlay options as the recorder options and keeps scripts and exclusions local', () => {
-        // A recorder whose manifest overrides the target and turns the frame off.
+        // A recorder whose manifest overrides the target, turns the frame off and lengthens the wait timeout.
         const settings = G4RecordingService.convertToRecorderSettings(newRecorder({
             frame: { enabled: false },
-            target: 'Both'
+            target: 'Both',
+            waits: { timeoutMilliseconds: 600000 }
         }));
         const body = JSON.parse(JSON.stringify(settings));
+        const expectedOptions = { frame: { enabled: false }, target: 'Both', waits: { timeoutMilliseconds: 600000 } };
 
-        assert.deepEqual(body.options, { frame: { enabled: false }, target: 'Both' });
+        assert.deepEqual(body.options, expectedOptions);
         assert.equal(body.enabled, true);
         assert.equal(body.mode, 'user32');
         assert.equal(body.preScript, undefined);
