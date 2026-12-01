@@ -2,6 +2,20 @@
 
 All notable user-visible changes to G4 Studio are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Added
+
+- A SAP recorder entry of the project manifest can name SAP start values: `sapLogon` (`path`, `arguments`,
+  `connection`), `scope` (`systemName`, `client`, `sessions`) and `setRecordMode`. The extension sends them to the SAP
+  recorder through the G4 Hub when a recording starts. An entry without them records as before, with the recorder's
+  own settings.
+
+### Changed
+
+- A SAP recording through the G4 Hub now returns a flow. The Hub builds it from what SAP GUI reports, in `standard`
+  mode only.
+
 ## 2026.11.40
 
 ### Added
