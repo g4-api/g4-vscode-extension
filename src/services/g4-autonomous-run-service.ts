@@ -27,6 +27,7 @@ import { G4AutonomousSettings } from './g4-autonomous-settings';
 import { G4RecordedEventsFilter } from './g4-recorded-events-filter';
 import { G4RecorderSandboxService } from './g4-recorder-sandbox-service';
 import { G4RecorderSelfIdentityService } from './g4-recorder-self-identity-service';
+import { G4RecordingService } from './g4-recording-service';
 import { G4ServiceHealth } from './g4-service-health';
 
 import type { RecordingJob } from '../clients/g4-recordings-client';
@@ -41,10 +42,7 @@ import type {
 } from './g4-autonomous-harness';
 import type { AutonomousHarness } from './g4-autonomous-settings';
 import type { RecorderEventFilter } from './g4-recorded-events-filter';
-import type {
-    G4RecordingService,
-    RecorderOptions
-} from './g4-recording-service';
+import type { RecorderOptions } from './g4-recording-service';
 import { G4BrandingService } from '../services/g4-branding-service';
 
 // Environment variable that hands the G4 authentication to the recorder helper without writing it to disk.
@@ -1163,14 +1161,8 @@ export class G4AutonomousRunService {
             request: {
                 excludedProcessIds: Array.from(selfProcessIds),
                 excludedWindowTitles: [DEVELOPMENT_HOST_TITLE],
-                recorders: recorders.map((recorder) => ({
-                    baseUrl: recorder.baseUrl,
-                    driverParameters: recorder.driverParameters,
-                    enabled: true,
-                    mode: recorder.mode,
-                    thinkTimeSettings: recorder.thinkTimeSettings,
-                    useOffset: recorder.useOffset
-                }))
+                // Use the manual start's conversion, so the helper posts the same body the extension would send.
+                recorders: recorders.map((recorder) => G4RecordingService.convertToRecorderSettings(recorder))
             },
             recorderEventFilters: recorders.map((recorder) => ({
                 baseUrl: recorder.baseUrl,

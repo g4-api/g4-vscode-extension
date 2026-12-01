@@ -316,11 +316,130 @@ export interface RecorderSettings {
     /** UIA capture mode: `standard`, `user32`, or `coordinate`; Chromium always records in standard mode. */
     mode: string;
 
+    /**
+     * The recorder's own values, which the Hub hands to the recorder when the connection opens: the overlay options
+     * of a UIA recorder, or the start values of a SAP recorder.
+     *
+     * @remarks
+     * Absent when the manifest names none of them, so the recorder's own configuration decides. A recorder that
+     * knows neither shape ignores them.
+     */
+    options?: RecorderOverlayOptions | RecorderSapStartOptions;
+
     /** Waits inserted between recorded actions; disabled settings insert none. */
     thinkTimeSettings: ThinkTimeSettings;
 
     /** Whether User32 clicks keep the element-relative pointer offset. */
     useOffset: boolean;
+}
+
+/**
+ * The start values of a SAP recorder: how to make SAP GUI available and which SAP sessions to record.
+ *
+ * @remarks
+ * Mirrors the SAP recorder's start contract. Every field is optional: a missing field is resolved by the recorder
+ * from its environment variables and its settings file. The recorded streams are not part of it, because the Hub
+ * selects them.
+ */
+export interface RecorderSapStartOptions {
+    /** How to start SAP Logon when SAP GUI is not running, or absent to keep the recorder's values. */
+    sapLogon?: RecorderSapLogonOptions;
+
+    /** Which SAP sessions are recorded, or absent to record every session. */
+    scope?: RecorderSapScopeOptions;
+
+    /** Whether the recorder may switch SAP record mode on; absent keeps the recorder's value. */
+    setRecordMode?: boolean;
+}
+
+/**
+ * How a SAP recorder starts SAP Logon.
+ */
+export interface RecorderSapLogonOptions {
+    /** Arguments passed to SAP Logon. */
+    arguments?: string[];
+
+    /** The SAP Logon connection to open. */
+    connection?: string;
+
+    /** The path of the SAP Logon executable. */
+    path?: string;
+}
+
+/**
+ * Which SAP sessions a SAP recorder records.
+ */
+export interface RecorderSapScopeOptions {
+    /** The SAP client, such as `100`. */
+    client?: string;
+
+    /** The scripting identifiers of the sessions to record, such as `/app/con[0]/ses[0]`. */
+    sessions?: string[];
+
+    /** The SAP system name. */
+    systemName?: string;
+}
+
+/**
+ * The recorder overlay options of one recorder: the targeted element, the frame switch, the assertion chip part and
+ * the wait chip part.
+ *
+ * @remarks
+ * Mirrors the recorder's runtime options contract. Every field is optional: a missing field keeps the value from
+ * the recorder's `assertions.json`. The assertion vocabulary itself is never sent; the recorder owns it, and waits
+ * use the same vocabulary.
+ */
+export interface RecorderOverlayOptions {
+    /** The assertion chip settings, or absent to keep the recorder's values. */
+    assertions?: RecorderOverlayAssertionOptions;
+
+    /** The frame settings, or absent to keep the recorder's value. */
+    frame?: RecorderOverlayFrameOptions;
+
+    /** The targeted element: `Hover`, `Focused` or `Both`; absent keeps the recorder's value. */
+    target?: string;
+
+    /** The wait chip settings, or absent to keep the recorder's values. */
+    waits?: RecorderOverlayWaitOptions;
+}
+
+/**
+ * The assertion chip settings of the recorder overlay.
+ */
+export interface RecorderOverlayAssertionOptions {
+    /** Whether the assertion chip is offered; absent keeps the recorder's value. */
+    enabled?: boolean;
+
+    /**
+     * How long, in milliseconds, the pointer rests on an element before the chip appears; absent keeps the
+     * recorder's value.
+     */
+    waitMilliseconds?: number;
+}
+
+/**
+ * The frame settings of the recorder overlay.
+ */
+export interface RecorderOverlayFrameOptions {
+    /** Whether the frame is drawn around the targeted element; absent keeps the recorder's value. */
+    enabled?: boolean;
+}
+
+/**
+ * The wait chip settings of the recorder overlay.
+ *
+ * @remarks
+ * A recorded wait becomes a `WaitFlow` step that holds replay until its condition is met or its timeout ends.
+ */
+export interface RecorderOverlayWaitOptions {
+    /** Whether the "+ Wait" chip part is offered; absent keeps the recorder's value. */
+    enabled?: boolean;
+
+    /**
+     * The timeout, in milliseconds, the wait builder suggests; absent keeps the recorder's value. There is no upper
+     * limit, and the recorder rejects a value of zero or less.
+     */
+    timeoutMilliseconds?: number;
 }
 
 /**
