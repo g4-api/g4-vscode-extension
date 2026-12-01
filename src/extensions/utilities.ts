@@ -12,7 +12,10 @@ import { LogSettings } from '../logging/logger-base';
 import type {
     RecorderOverlayAssertionOptions,
     RecorderOverlayOptions,
-    RecorderOverlayWaitOptions
+    RecorderOverlayWaitOptions,
+    RecorderSapLogonOptions,
+    RecorderSapScopeOptions,
+    RecorderSapStartOptions
 } from '../clients/g4-recordings-client';
 
 import type { RecorderOptions } from '../services/g4-recording-service';
@@ -825,6 +828,7 @@ export class Utilities {
                 driverParameters: item.driverParameters,
                 mode: item.mode || 'standard',
                 overlayOptions: this.resolveOverlayOptions(item),
+                sapStartOptions: this.resolveSapStartOptions(item),
                 enabled: item.enabled ?? false,
                 excludeDomContext: item.excludeDomContext !== false,
                 excludeEvents: G4RecordedEventsFilter.convertToEventExclusions(item.excludeEvents),
@@ -946,6 +950,70 @@ export class Utilities {
         return Object.keys(overlayOptions).length > 0
             ? overlayOptions
             : undefined;
+    }
+
+    /**
+     * Resolves the SAP start values of one manifest recorder entry: `sapLogon` (`path`, `arguments`, `connection`),
+     * `scope` (`systemName`, `client`, `sessions`) and `setRecordMode`.
+     *
+     * @remarks
+     * Compute-only: reads the entry and returns a new object. Only a recorder whose driver is `SapDriver` has start
+     * values. Only the fields the manifest sets with the expected type are copied; text is trimmed, and blank text
+     * and non-text list items are left out, so a missing or mistyped field is never sent and the recorder resolves
+     * it from its own environment and settings. The recorder validates the values; the extension only shapes them.
+     *
+     * @param item - One entry of `settings.recorderSettings.recorders`.
+     * @returns The start values to send, or `undefined` for another recorder and when the entry names none.
+     */
+    public static resolveSapStartOptions(item: any): RecorderSapStartOptions | undefined {
+        // Only a SAP recorder reads these values; another recorder would receive them as overlay options.
+        const driver = item?.driverParameters?.driver;
+        const isSap = typeof driver === 'string' && driver.toLowerCase() === 'sapdriver';
+
+        if (!isSap) {
+            return undefined;
+        }
+
+        // Reads trimmed text, or nothing for a blank or mistyped value.
+        const resolveText = (value: unknown): string | undefined => {
+            const isText = typeof value === 'string' && value.trim().length > 0;
+
+            return isText ? value.trim() : undefined;
+        };
+
+        // Reads the text items of a list, or nothing for a missing, mistyped or empty list.
+        const resolveList = (value: unknown): string[] | undefined => {
+            const items = Array.isArray(value)
+                ? value.map(resolveText).filter((text): text is string => text !== undefined)
+                : [];
+
+            return items.length > 0 ? items : undefined;
+        };
+
+        // Copies the defined fields of a part, or nothing when the part names none.
+        const resolvePart = <T extends object>(part: T): T | undefined => {
+            const entries = Object.entries(part).filter(([, value]) => value !== undefined);
+
+            return entries.length > 0 ? Object.fromEntries(entries) as T : undefined;
+        };
+
+        // Shape how SAP Logon starts and which sessions are recorded.
+        const sapLogon = resolvePart<RecorderSapLogonOptions>({
+            arguments: resolveList(item?.sapLogon?.arguments),
+            connection: resolveText(item?.sapLogon?.connection),
+            path: resolveText(item?.sapLogon?.path)
+        });
+        const scope = resolvePart<RecorderSapScopeOptions>({
+            client: resolveText(item?.scope?.client),
+            sessions: resolveList(item?.scope?.sessions),
+            systemName: resolveText(item?.scope?.systemName)
+        });
+        const setRecordMode = typeof item?.setRecordMode === 'boolean'
+            ? item.setRecordMode
+            : undefined;
+
+        // Send nothing when the manifest names no value, so the recorder's own configuration decides.
+        return resolvePart<RecorderSapStartOptions>({ sapLogon, scope, setRecordMode });
     }
 
     /**

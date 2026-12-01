@@ -5,6 +5,7 @@ import {
 
 import type {
     RecorderOverlayOptions,
+    RecorderSapStartOptions,
     RecorderSettings,
     RecorderStatus,
     RecordingJob,
@@ -104,7 +105,7 @@ export class G4RecordingService {
      * Compute-only, and shared by the manual start and the autonomous `recording-request.json`, so both send the same
      * body. Scripts and event exclusions stay local and are never sent. The overlay options are copied only when the
      * manifest names them: an undefined field is left out of the JSON body, so the recorder's own configuration
-     * decides.
+     * decides. A SAP recorder sends its start values in the same field instead, because it has no overlay.
      *
      * @param recorder - The recorder resolved from the project manifest.
      * @returns The recorder entry the Hub reads.
@@ -115,7 +116,7 @@ export class G4RecordingService {
             driverParameters: recorder.driverParameters,
             enabled: true,
             mode: recorder.mode,
-            options: recorder.overlayOptions,
+            options: recorder.sapStartOptions ?? recorder.overlayOptions,
             thinkTimeSettings: recorder.thinkTimeSettings,
             useOffset: recorder.useOffset
         };
@@ -401,6 +402,12 @@ export interface RecorderOptions {
      * the recorder's own configuration file decides.
      */
     overlayOptions?: RecorderOverlayOptions;
+
+    /**
+     * The start values of a SAP recorder, sent to the recorder through the Hub, or absent for another recorder and
+     * when the manifest names none, so the recorder's own configuration decides.
+     */
+    sapStartOptions?: RecorderSapStartOptions;
 
     /** Script run after the session stops, optionally inserted before the recorder's last CloseBrowser. */
     postScript: RecorderScriptOptions;
