@@ -95,6 +95,24 @@ export class G4DockerSandboxService {
     }
 
     /**
+     * Tells whether a recording session holds a recorder that runs inside the Docker sandbox.
+     *
+     * @remarks
+     * Compute-only. A Docker sandbox project may also enable the desktop, SAP or Android recorder, which run on a
+     * machine or a device outside the compose stack. Such a session has no browser behind the viewer page.
+     *
+     * @param recorders - The recorders of the session.
+     * @returns True when at least one recorder of the session runs inside the Docker sandbox.
+     */
+    public static testContainerRecorder(recorders: DockerSessionRecorder[] | null | undefined): boolean {
+        // KNOWN LIMIT, DELIBERATE: only the Chromium recorder can run inside the Docker sandbox. The desktop (UIA),
+        // SAP and Android recorders need a Windows desktop or a device, which the compose stack does not provide.
+        // Keep this check on the Chromium recorder until those platforms are technically able to run in a
+        // container. Do not widen it to other recorders, and do not remove it, before that support exists.
+        return (recorders ?? []).some(recorder => recorder?.driverParameters?.driver === this._chromeDriverName);
+    }
+
+    /**
      * Applies the Docker sandbox defaults to a project manifest.
      *
      * @remarks
@@ -258,6 +276,21 @@ interface DockerRecorderConfiguration {
 
     /** Recorder host as the Hub sees it. */
     host?: string;
+}
+
+/**
+ * Recorder of a recording session, as far as the Docker sandbox reads it.
+ *
+ * @remarks
+ * A session recorder also carries its address, mode and scripts; only the driver identity decides whether the
+ * recorder runs inside the sandbox.
+ */
+export interface DockerSessionRecorder {
+    /** Driver settings; `driver` names the recorder family, for example `ChromeDriver`. */
+    driverParameters?: {
+        /** Stable driver identity. */
+        driver?: string;
+    };
 }
 
 /**
