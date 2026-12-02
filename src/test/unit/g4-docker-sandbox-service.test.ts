@@ -182,6 +182,25 @@ describe('G4DockerSandboxService project detection and recording browser', () =>
         assert.equal(G4DockerSandboxService.getRecordingBrowserUrl({ g4Server: { host: '  ' }, sandboxType: 'docker' }), expectedUrl);
     });
 
+    it('finds a container recorder only in a session that holds the Chromium recorder', () => {
+        const chromium = { driverParameters: { driver: 'ChromeDriver' } };
+        const sap = { driverParameters: { driver: 'SapDriver' } };
+        const desktop = { driverParameters: { driver: 'UiaDriver' } };
+        const android = { driverParameters: { driver: 'AndroidDriver' } };
+
+        assert.equal(G4DockerSandboxService.testContainerRecorder([chromium]), true);
+        assert.equal(G4DockerSandboxService.testContainerRecorder([sap, chromium]), true);
+        assert.equal(G4DockerSandboxService.testContainerRecorder([sap]), false);
+        assert.equal(G4DockerSandboxService.testContainerRecorder([desktop, android]), false);
+    });
+
+    it('finds no container recorder in an empty or incomplete session', () => {
+        assert.equal(G4DockerSandboxService.testContainerRecorder([]), false);
+        assert.equal(G4DockerSandboxService.testContainerRecorder(undefined), false);
+        assert.equal(G4DockerSandboxService.testContainerRecorder(null), false);
+        assert.equal(G4DockerSandboxService.testContainerRecorder([{}]), false);
+    });
+
     it('has no recording browser for a project that does not use the Docker sandbox', () => {
         assert.equal(G4DockerSandboxService.getRecordingBrowserUrl(newManifest()), undefined);
         assert.equal(G4DockerSandboxService.getRecordingBrowserUrl(undefined), undefined);
