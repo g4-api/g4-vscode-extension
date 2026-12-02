@@ -4,6 +4,18 @@ All notable user-visible changes to G4 Studio are listed here. The format follow
 
 ## Unreleased
 
+### Fixed
+
+- The "Recording in the Docker sandbox" notice appears only when the recording session includes the Chromium
+  recorder. A Docker sandbox project that recorded only with the desktop, SAP or Android recorder showed it too,
+  although no browser runs in the container for such a session.
+
+### Changed
+
+- The recording module of the manifest guide states that only the Chromium recorder runs inside the Docker sandbox.
+
+## 2026.12.41
+
 ### Added
 
 - A SAP recorder entry of the project manifest can name SAP start values: `sapLogon` (`path`, `arguments`,

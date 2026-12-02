@@ -296,9 +296,17 @@ export class StartRecorderCommand extends CommandBase {
      * container, so without the viewer page the user starts recording and sees no browser. VS Code closes a
      * notice when one of its buttons is chosen, so the notice is shown again after the viewer opens; it goes
      * away only when the user closes it or the recording has ended. Projects that do not use the Docker
-     * sandbox show nothing.
+     * sandbox show nothing, and so does a session without a recorder that runs inside the sandbox.
+     *
+     * @param recorders - The recorders of the session that started.
      */
-    private async showRecordingBrowserNotice(): Promise<void> {
+    private async showRecordingBrowserNotice(recorders: RecorderOptions[]): Promise<void> {
+        // Skip a session that records only outside the container, such as a SAP or a desktop recording of a
+        // Docker project: it has no browser behind the viewer page, so the notice would mislead.
+        if (!G4DockerSandboxService.testContainerRecorder(recorders)) {
+            return;
+        }
+
         // Resolve the viewer address from the manifest; it is absent for every non-Docker project.
         const recordingBrowserUrl = G4DockerSandboxService.getRecordingBrowserUrl(Utilities.getManifest());
 
@@ -421,7 +429,7 @@ export class StartRecorderCommand extends CommandBase {
 
             // A Docker sandbox records a browser inside a container, so offer the page that shows it. The
             // notice is not awaited: recording has started and must not wait for the user to answer.
-            void this.showRecordingBrowserNotice();
+            void this.showRecordingBrowserNotice(recorders);
         } catch (error: unknown) {
             // Explain a reserved recorder specifically, and every other failure with the Hub's message.
             const isConflict = error instanceof G4RecordingsError

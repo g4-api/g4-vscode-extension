@@ -6,6 +6,10 @@
 
 The recorder is how G4 **watches a user click around a desktop application** and turns those actions into a workflow it can replay later. `settings.recorderSettings` configures it. Out of the box it defines **four** recorders — a UIA (desktop) recorder on port `9955`, a Chromium (browser) recorder on port `9956`, a SAP recorder on port `9957`, and an Android recorder on port `9958`. All four start **switched off**: turn on the ones you record with.
 
+> **Docker sandbox:** only the Chromium recorder runs inside the Docker sandbox. The desktop (UIA), SAP and Android
+> recorders run on a Windows machine or a device outside it, until running them in a container is technically
+> possible.
+
 ```json
 "recorderSettings": {
     "enabled": true,
