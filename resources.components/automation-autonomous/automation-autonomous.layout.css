@@ -382,7 +382,8 @@ body {
     gap: 6px;
 }
 
-.autonomous__select-row > g4-select {
+.autonomous__select-row > g4-select,
+.autonomous__select-row > g4-toggle-dropdown {
     flex: 1;
     min-width: 0;
 }

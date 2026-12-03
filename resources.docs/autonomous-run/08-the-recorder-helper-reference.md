@@ -63,7 +63,7 @@ The helper works only inside the folder that holds the script, which is the run 
 | Item | Kind | Used for |
 | --- | --- | --- |
 | `recording-request.json` | File, read | The Hub address (`hubUrl`) and the recording request (`request`). Both are required |
-| `scenarios.json` | File, read and written | The ledger. It is written to a temporary file and swapped in, so a reader never sees half a file |
+| `ledger.json` | File, read and written | The ledger. It is written to a temporary file and swapped in, so a reader never sees half a file |
 | `scenarios/NN-name/flow.json` | File, written | The flow of a stopped recording |
 | `G4_AUTONOMOUS_AUTHENTICATION` | Environment variable, read | Your G4 authentication as JSON. The extension sets it for the agent's process only. It is never written to disk and never printed. A value that is not valid JSON is reported without its text |
 | `G4_AUTONOMOUS_RUN_FOLDER` | Environment variable, set by the extension | The absolute path of the run folder, available to the agent's process |
@@ -87,6 +87,24 @@ How `stop` treats the Hub's answer:
 | Any other answer | Exit code 2. The Hub lost the session, so the scenario is closed | `failed` |
 
 For `start`, a Hub answer of 200 or 201 that carries a session id marks the scenario `recording`. Any other answer marks it `failed` and keeps the Hub's explanation in the scenario's `error`.
+
+The ledger, `ledger.json`, has a `version` and a list of scenarios. Each scenario has these fields:
+
+| Field | Meaning |
+| --- | --- |
+| `index` | The scenario number in plan order, from 1 |
+| `name` | The name the agent gave it |
+| `folder` | The scenario folder, relative to the run folder. Empty until the scenario first records, then `scenarios/NN-name`, numbered in recording order |
+| `recording` | `planned`, `recording`, `saved`, `empty`, `failed`, or `aborted` |
+| `result` | `pending`, `passed`, `failed`, or `skipped` |
+| `note` | The note the agent gave with its result |
+| `error` | Why recording failed or was aborted. Empty otherwise |
+| `flowPath` | The saved flow, relative to the run folder. Empty when none was saved |
+| `ruleCount` | The number of actions in the saved flow |
+| `sessionId` | The Hub session of the latest recording |
+| `startedAt`, `stoppedAt` | When the latest recording started and stopped, as ISO times |
+
+When the run ends, the extension turns every recorded scenario of the ledger (one with a folder and a session) into one flow of the run result, with its `name`, `result`, and `note`, and the content of its `flow.json`. Those flows make `scenarios.json` (see Module 6).
 
 ---
 

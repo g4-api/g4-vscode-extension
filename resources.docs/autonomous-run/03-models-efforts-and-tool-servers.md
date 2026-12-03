@@ -1,4 +1,4 @@
-# Module 3: Models, efforts, and required tool servers
+# Module 3: Models, efforts, and environment
 
 [⬅ Back to overview](README.md) · [⬅ Module 2](02-configure-a-harness.md)
 
@@ -6,14 +6,14 @@
 
 ⏱️ **About 6 minutes**
 
-A harness can offer a list of **models** and **reasoning efforts** in the run form, and it can name the **tool servers** a run cannot work without. In this module you fill in those three lists and see how G4 passes your choices to each agent tool.
+A harness can offer a list of **models** and **reasoning efforts** in the run form, and it can carry **environment values** for the agent's process, such as a model provider key. In this module you fill in those lists and see how G4 passes your choices to each agent tool, on this machine and on the G4 Hub.
 
 In this module, you will:
 
 - Offer models and reasoning efforts in the run form
 - See the command-line option each tool receives
-- Name the tool servers a Claude Code run requires
-- Read the start line that reports them
+- Give the agent the environment values it needs
+- Read the start line of the console
 
 ---
 
@@ -58,46 +58,47 @@ G4 turns your model and effort into command-line options. The prompt is never pa
 | --- | --- | --- | --- |
 | Claude Code | `--print --output-format stream-json --verbose --add-dir <run folder>` | `--model <model>` | `--effort <effort>` |
 | Codex | `exec --json --skip-git-repo-check -C <run folder> -o <run folder>\final-message.md -` | `-m <model>` | `-c model_reasoning_effort=<effort>` |
+| Hermes | `chat --query-file - --format stream-json --yolo --in <run folder>` | `-m <model>` | `--reasoning <effort>` |
 | OpenCode | `run --format json --dir <run folder>` | `--model <model>` | `--variant <effort>` |
 
 Your **Extra Arguments** come first, then the arguments in the table. An empty model or effort leaves the option out.
 
 ---
 
-## Step 3: Name the tool servers a run requires
+## Step 3: Set environment values
 
-Some runs are useless without a certain tool server, for example the recorder server that offers the screen tools. In **Required Tool Servers**, list the server names exactly as the agent tool knows them:
+Some tools need a value in their environment, for example a model provider key or, for Hermes, the `HERMES_HOME` folder that holds its configuration. In **Environment Variables**, add one row per value, with the name on the left and the value on the right:
 
 ```json
 {
-    "requiredToolServers": [
-        "g4",
-        "g4-uia-recorder"
-    ]
+    "environment": {
+        "HERMES_HOME": "<partition-folder>\\hermes-home",
+        "OPENROUTER_API_KEY": "<your-provider-key>"
+    }
 }
 ```
 
-Here is how each tool is checked:
-
-| Tool | What G4 checks |
+| Rule | What it means |
 | --- | --- |
-| Claude Code | At start, Claude reports its tool servers and their status. A required server counts only when its status is `connected`. Names are compared without regard to case |
-| Codex | Nothing. Codex does not report its tools, so the run is only announced |
-| OpenCode | Nothing, for the same reason |
+| Where the values go | They are set for the agent's process only, added to the environment G4 starts it with |
+| Both runners | A run on this machine sets them for the local process. A run on the G4 Hub sends them with the run request, and the Hub sets them for its own process |
+| Never written down | G4 never logs the values and never writes them into the run folder |
+| Names | Blank names are dropped. A value that is not text is left out |
 
-When a required server is missing in a Claude Code run, G4 stops the agent before it can work blind. The run ends as **failed** and the message names the server and its status, for example `"g4-uia-recorder" (failed)`. A server the agent does not have at all is reported as `not configured`.
+> **⚠️ Warning:** The values are stored in `manifest.json` as you type them. Keep keys out of a manifest you share, or use a launcher that reads the key from its own place.
 
 ---
 
 ## Step 4: Read the start line
 
-The first line in the run console tells you what the agent started with. For Claude Code it looks like this:
+The first lines in the run console tell you that the run started and what the agent started with. For Claude Code it looks like this:
 
 ```text
+Run 6f1c... started with harness 'claude' on this machine.
 Agent ready: 48 tools, 36 skills. Tool servers: g4 connected, g4-uia-recorder failed.
 ```
 
-For a tool that does not report its tools, the line reads `Agent ready. This harness does not report its tools.` If you listed required servers, it adds `The required tool servers (...) cannot be checked.`
+Claude Code reports every tool server with its status, so a server that did not connect is plain to see. The run goes on either way: many runs use skills and API calls instead of tool servers. For a tool that does not report its tools, the line reads `Agent ready. This harness does not report its tools.` A Hermes run names its model first, for example `Agent ready: model nvidia/nemotron-3-ultra-550b-a55b. This harness does not report its tools.`
 
 ---
 
@@ -105,8 +106,8 @@ For a tool that does not report its tools, the line reads `Agent ready. This har
 
 - [ ] The run form offers your models and efforts, and the first of each is selected
 - [ ] You can name the command-line option each tool uses for the model and the effort
-- [ ] For a Claude Code harness, **Required Tool Servers** lists the servers your run needs
-- [ ] You know that Codex and OpenCode runs do not check required servers
+- [ ] **Environment Variables** holds the values your tool needs, and nothing you do not want stored
+- [ ] You know that the values reach the agent's process on this machine and on the Hub, and are never logged
 
 ---
 

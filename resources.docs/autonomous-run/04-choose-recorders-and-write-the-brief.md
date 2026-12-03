@@ -29,7 +29,9 @@ The **Recorders** field lists every recorder in `settings.recorderSettings.recor
 
 `TODO(screenshot)`: capture the **Recorders** drop-down open with at least two recorders.
 
-Each recorder is shown by its label and driver, for example `machine-a (UiaDriver)`, with its address underneath. A recorder without a label is shown by its driver alone, and a recorder without a driver is shown as **Recorder**.
+Each recorder is shown by its label and driver, for example `machine-a (UiaDriver)`, with its address underneath. A recorder without a label is shown by its driver alone, and a recorder without a driver is shown as **Recorder**. The run request names each recorder by this name, so give two recorders with the same driver their own labels.
+
+With **Run from Hub** on, the field is **Hub Recorders** instead, and lists the recorders registered on the Hub (see Module 5).
 
 Two things can disable the field:
 
@@ -98,15 +100,15 @@ The brief never holds your G4 token. The helper reads it from an environment var
 
 ## Step 5: Know the checks before the start
 
-When you click **Start**, the extension checks these things in order and stops at the first problem:
+When you click **Start**, the extension builds the run request and checks these things in order, stopping at the first problem:
 
-1. No other autonomous run is running.
-2. No manual recording is running.
-3. The harness, model, and effort are ones your settings offer.
-4. At least one configured recorder is picked, unless **Record Scenarios** is off.
-5. The prompt is not empty.
-6. A workspace folder is open.
-7. The G4 Hub answers at the address of your G4 server (the default is `http://localhost:9944`).
+1. The harness, model, and effort are ones your settings offer, at least one recorder is picked unless **Record Scenarios** is off, and the time limit is a number of minutes or empty.
+2. No other autonomous run is running, and a workspace folder is open.
+3. For a run on this machine: no manual recording is running.
+4. For a run on this machine: the request passes the same checks the G4 Hub applies, with the same words: a known harness type, a prompt, every recorder named once and configured, the G4 token for a recording run, and a program that exists.
+5. For a run on this machine: the G4 Hub answers at the address of your G4 server (the default is `http://localhost:9944`).
+
+A run from the Hub sends the request after step 2, and the Hub applies the checks of step 4 itself.
 
 The **Start** button also stays disabled, with a note beside it, while the form is not complete. The note tells you what to fix next. The troubleshooting page lists every message.
 

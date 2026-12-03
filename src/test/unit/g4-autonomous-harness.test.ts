@@ -1,7 +1,7 @@
 /*
  * Unit tests for the autonomous run harnesses: each tool's command line, and each tool's output read into
- * run events. The output lines are trimmed copies of what Claude Code 2.1.287, Codex 0.160.0, and
- * OpenCode 1.18.34 printed for the same small task.
+ * run events. The output lines are trimmed copies of what Claude Code 2.1.287, Codex 0.160.0, Hermes 0.23.6,
+ * and OpenCode 1.18.34 printed for the same small task.
  */
 import * as assert from 'node:assert/strict';
 import * as path from 'node:path';
@@ -31,6 +31,16 @@ const CODEX_LINES = [
     '{"type": "item.completed", "item": {"id": "item_0", "type": "command_execution", "command": "powershell", "aggregated_output": "probe-value-42", "exit_code": 0, "status": "completed"}}',
     '{"type": "item.completed", "item": {"id": "item_1", "type": "agent_message", "text": "probe-value-42"}}',
     '{"type": "turn.completed", "usage": {"input_tokens": 29149, "output_tokens": 75}}'
+];
+
+// Hermes `chat --query-file - --format stream-json` output.
+const HERMES_LINES = [
+    '{"type": "system", "subtype": "init", "model": "nvidia/nemotron-3-ultra-550b-a55b", "session_id": "", "timestamp": 1764748800000}',
+    '{"type": "tool_use", "name": "write_file", "tool_call_id": "call_1", "input": {"path": "hello.txt", "content": "hi"}, "timestamp": 1764748801000}',
+    '{"type": "tool_result", "name": "write_file", "tool_call_id": "call_1", "output": "Wrote 2 bytes.", "duration_ms": 12, "is_error": false, "timestamp": 1764748801012}',
+    '{"type": "text", "text": "", "timestamp": 1764748802000}',
+    '{"type": "text", "text": "\\n\\nDONE", "timestamp": 1764748802100}',
+    '{"type": "result", "session_id": "local-1", "exit_code": 0, "text": "DONE", "tokens": {"input": 812, "output": 9}, "duration_ms": 8389, "timestamp": 1764748808389}'
 ];
 
 // OpenCode `run --format json` output.
@@ -109,6 +119,32 @@ describe('G4AutonomousHarness command lines', () => {
         assert.deepEqual(withChoices, ['run', '--format', 'json', '--dir', RUN_FOLDER, '--model', 'g4-gateway/nemotron', '--variant', 'max']);
         assert.deepEqual(withDefaults, ['run', '--format', 'json', '--dir', RUN_FOLDER]);
     });
+
+    it('runs Hermes in the run folder, reading the prompt from standard input, after the extra arguments', () => {
+        const withChoices = G4AutonomousHarness.getArguments({
+            effort: 'high',
+            extraArguments: ['--profile', 'g4'],
+            model: 'nvidia/nemotron-3-ultra-550b-a55b',
+            runFolder: RUN_FOLDER,
+            type: 'hermes'
+        });
+        const withDefaults = G4AutonomousHarness.getArguments({
+            effort: '',
+            extraArguments: [],
+            model: '',
+            runFolder: RUN_FOLDER,
+            type: 'hermes'
+        });
+
+        assert.deepEqual(withChoices, [
+            '--profile', 'g4',
+            'chat', '--query-file', '-', '--format', 'stream-json', '--yolo',
+            '-m', 'nvidia/nemotron-3-ultra-550b-a55b',
+            '--reasoning', 'high',
+            '--in', RUN_FOLDER
+        ]);
+        assert.deepEqual(withDefaults, ['chat', '--query-file', '-', '--format', 'stream-json', '--yolo', '--in', RUN_FOLDER]);
+    });
 });
 
 describe('G4AutonomousHarness output', () => {
@@ -174,6 +210,32 @@ describe('G4AutonomousHarness output', () => {
         ]);
     });
 
+    it('reads the Hermes model, tool call, answer, and result, and drops empty text', () => {
+        const events = readEvents('hermes', HERMES_LINES);
+
+        assert.deepEqual(events.map((event) => [event.kind, event.text]), [
+            ['ready', 'Agent ready: model nvidia/nemotron-3-ultra-550b-a55b.'],
+            ['tool', 'write_file: hello.txt'],
+            ['text', 'DONE'],
+            ['result', 'DONE']
+        ]);
+        assert.equal(events.at(-1)?.isError, false);
+        assert.equal(events.at(-1)?.fullText, 'DONE');
+    });
+
+    it('reports a failed Hermes tool result as an error and a non-zero exit code as a failed result', () => {
+        const events = readEvents('hermes', [
+            '{"type": "tool_result", "name": "terminal", "tool_call_id": "call_2", "output": "Permission denied", "is_error": true}',
+            '{"type": "result", "session_id": "local-2", "exit_code": 1, "text": "", "error": "The provider refused the request."}'
+        ]);
+
+        assert.deepEqual(events.map((event) => [event.kind, event.text, event.isError]), [
+            ['error', 'Permission denied', undefined],
+            ['result', 'The provider refused the request.', true]
+        ]);
+        assert.equal(events[1].fullText, 'The provider refused the request.');
+    });
+
     it('ignores plain text, arrays, and unknown events, and folds and cuts long text', () => {
         const longText = `first line\n${'x'.repeat(500)}`;
         const ignored = [
@@ -236,15 +298,4 @@ describe('G4AutonomousHarness agent start', () => {
         assert.equal(readyEvent.text, 'Agent ready: 3 tools, 2 skills. Tool servers: g4 connected, g4-uia-recorder failed.');
     });
 
-    it('finds the required tool servers that are not connected, missing ones included', () => {
-        const [, readyEvent] = G4AutonomousHarness.convertFromOutputLine('claude', initLine);
-        const inventory = readyEvent.inventory as NonNullable<typeof readyEvent.inventory>;
-
-        assert.deepEqual(G4AutonomousHarness.getUnconnectedToolServers([], inventory), []);
-        assert.deepEqual(G4AutonomousHarness.getUnconnectedToolServers(['G4'], inventory), []);
-        assert.deepEqual(G4AutonomousHarness.getUnconnectedToolServers(['g4-uia-recorder', 'g4', 'browser'], inventory), [
-            { name: 'g4-uia-recorder', status: 'failed' },
-            { name: 'browser', status: 'not configured' }
-        ]);
-    });
 });
