@@ -16,6 +16,7 @@ Jump to a group:
 - [Scenario errors](#scenario-errors)
 - [Output channel lines](#output-channel-lines)
 - [Messages from the recorder helper](#messages-from-the-recorder-helper)
+- [Messages of a run from the Hub](#messages-of-a-run-from-the-hub)
 
 ---
 
@@ -39,70 +40,112 @@ These messages come back to the run form as a red notice. Nothing is written to 
 - **Cause:** A run is starting, running, or stopping. Only one run can run at a time.
 - **Check:** Look at the running view, or open the tab again with **G4: Start Autonomous Exploratory Run**.
 - **Fix:** Wait for the run to end, or click **Stop**, then start the new run.
-- **Source:** `src/services/g4-autonomous-run-service.ts:723`
+- **Source:** `src/services/g4-autonomous-run-service.ts`
 
 ### A manual recording is running. Stop it before starting an autonomous run
 
 - **Cause:** A recording started from the G4 Recorder panel is still open. It holds the same recorders the agent needs.
 - **Check:** Open the G4 Recorder panel and look at the recorder light.
 - **Fix:** Stop the manual recording, then click **Start** again.
-- **Source:** `src/services/g4-autonomous-run-service.ts:727`
+- **Source:** `src/services/g4-autonomous-local-runner.ts`
 
 ### The harness "NAME" is not configured in the G4 settings
 
 - **Cause:** The harness you picked is no longer in `settings.autonomousSettings.harnesses`, for example because it was renamed or removed after the form opened.
 - **Check:** Open the **Autonomous Runs** section of the Settings Editor.
 - **Fix:** Add or rename the harness, click **Save**, click the refresh button next to **Harness**, and pick it again.
-- **Source:** `src/services/g4-autonomous-run-service.ts:732`
+- **Source:** `src/commands/show-autonomous.ts`
 
 ### The model "MODEL" is not offered by the harness "NAME"
 
 - **Cause:** The harness has a **Models** list and the model you picked is not in it.
 - **Check:** Open the harness card and look at **Models**.
 - **Fix:** Pick a model from the list, or add the model to the list and refresh the form.
-- **Source:** `src/services/g4-autonomous-run-service.ts:739`
+- **Source:** `src/commands/show-autonomous.ts`
 
 ### The effort "EFFORT" is not offered by the harness "NAME"
 
 - **Cause:** The harness has a **Reasoning Efforts** list and the effort you picked is not in it.
 - **Check:** Open the harness card and look at **Reasoning Efforts**.
 - **Fix:** Pick an effort from the list, or add it to the list and refresh the form.
-- **Source:** `src/services/g4-autonomous-run-service.ts:743`
+- **Source:** `src/commands/show-autonomous.ts`
 
-### Pick at least one recorder that is configured in the G4 settings
+### Pick at least one recorder, or switch off Record Scenarios to run the agent only
 
-- **Cause:** None of the recorders you switched on exists in `settings.recorderSettings.recorders` any more.
-- **Check:** Open the **Recorders** section of the Settings Editor.
-- **Fix:** Add or restore the recorder, click **Save**, refresh the form, and switch it on.
-- **Source:** `src/services/g4-autonomous-run-service.ts:748`
+- **Cause:** **Record Scenarios** is on, but the run names no recorder.
+- **Check:** Look at **Recorders**, or **Hub Recorders** when **Run from Hub** is on.
+- **Fix:** Switch on a recorder, or switch off **Record Scenarios** for a session that records nothing.
+- **Source:** `src/commands/show-autonomous.ts`
 
-### Describe what the agent should explore and record
+### The time limit must be a number of minutes, or empty for no limit
+
+- **Cause:** **Time Limit (minutes)** holds something that is not a number of minutes, or a negative number.
+- **Check:** Look at the **Time Limit (minutes)** box.
+- **Fix:** Enter a number of minutes, or leave the box empty (or `0`) for no limit.
+- **Source:** `src/commands/show-autonomous.ts`
+
+### A harness run needs a harness type: claude, codex, hermes, opencode
+
+- **Cause:** The run request names a harness type G4 does not know. The local runner checks the request with the Hub's rules and words, so a run from the Hub shows the same text after `The G4 Hub refused the run: `.
+- **Check:** Look at **Tool** on the harness card.
+- **Fix:** Pick Claude Code, Codex, Hermes, or OpenCode, then save.
+- **Source:** `src/services/g4-harness-run-contract.ts`
+
+### A harness run needs a prompt
 
 - **Cause:** The **Prompt** is empty or only spaces.
 - **Check:** Look at the **Prompt** field.
 - **Fix:** Write the scenarios you want recorded. Module 4 has an example.
-- **Source:** `src/services/g4-autonomous-run-service.ts:752`
+- **Source:** `src/services/g4-harness-run-contract.ts`
+
+### Recorder 'NAME' is named more than once
+
+- **Cause:** The run names the same recorder twice, without regard to case. Two recorders of your settings can share a name when they have no label and the same driver.
+- **Check:** Open the **Recorders** section of the Settings Editor and compare the recorder labels.
+- **Fix:** Give each recorder its own label, then pick it again.
+- **Source:** `src/services/g4-harness-run-contract.ts`
+
+### Recorder 'NAME' is not registered
+
+- **Cause:** A recorder you switched on is no longer in `settings.recorderSettings.recorders`, for example because it was renamed or removed after the form opened. A recorder is named by its label and driver, for example `machine-a (UiaDriver)`.
+- **Check:** Open the **Recorders** section of the Settings Editor.
+- **Fix:** Add or restore the recorder, click **Save**, refresh the form, and switch it on.
+- **Source:** `src/services/g4-harness-run-contract.ts`
+
+### A recording run needs recording settings with the G4 authentication
+
+- **Cause:** A recording run has no G4 authentication to start its recordings with.
+- **Check:** Look at the `authentication` of your `manifest.json`.
+- **Fix:** Add your G4 token, then start again.
+- **Source:** `src/services/g4-harness-run-contract.ts`
+
+### The harness executable 'NAME' was not found on this machine
+
+- **Cause:** **Launcher or Executable** names a path with a folder, and no file exists there. With a bare name, the text reads `... was not found on the PATH of this machine; set the executable path in the harness settings.`
+- **Check:** Run the path or the command in a terminal.
+- **Fix:** Correct the path, install the tool, or enter the full path of the program, then start again.
+- **Source:** `src/services/g4-harness-run-contract.ts`
 
 ### Open a G4 project folder before starting an autonomous run
 
 - **Cause:** No workspace folder is open, so the extension has nowhere to create the run folder.
 - **Check:** Look at the Explorer. It should show your project.
 - **Fix:** Use **File** then **Open Folder** to open your G4 project, then start again.
-- **Source:** `src/services/g4-autonomous-run-service.ts:756`
+- **Source:** `src/services/g4-autonomous-run-service.ts`
 
 ### The G4 Hub does not answer at URL. Start the Hub, then start the run again
 
 - **Cause:** The extension pings the Hub before it starts the agent, and the ping at `/api/v4/g4/ping` failed. The URL is the address of your G4 server, or `http://localhost:9944` when the manifest names none.
 - **Check:** Open `URL/api/v4/g4/ping` in a browser. It should answer.
 - **Fix:** Start the Hub, or fix the G4 server address in `manifest.json`, then click **Start** again.
-- **Source:** `src/services/g4-autonomous-run-service.ts:271`
+- **Source:** `src/services/g4-autonomous-local-runner.ts`
 
 ### The run could not start: REASON
 
-- **Cause:** The run folder was created, but something failed before the agent began. The run is closed as **failed**, and the same text appears in the result view. Common reasons are a launcher argument that cannot be passed safely, a missing partition launcher file, or a sandbox recorder that did not start.
+- **Cause:** The run folder was created, but something failed before the agent began. The run ends as **failed**, and the result view reads `The run failed (The run could not start: REASON)`. Common reasons are a launcher argument that cannot be passed safely or a sandbox recorder that did not start.
 - **Check:** Read the reason after the colon. Open the **G4 Extension** output channel for the same line.
 - **Fix:** Fix the reason, then start a new run. The failed run's folder stays on disk.
-- **Source:** `src/services/g4-autonomous-run-service.ts:315`
+- **Source:** `src/services/g4-autonomous-local-runner.ts`
 
 ### The argument "VALUE" holds a character a launcher cannot pass on safely
 
@@ -190,24 +233,17 @@ These notices appear in the run form when `settings.autonomousSettings.harnesses
 
 ### Agent ready. This harness does not report its tools
 
-- **Cause:** This is information, not an error. Codex, Hermes, and OpenCode do not report their tools at the start, so G4 cannot count them or check tool servers. If you listed required servers, the line adds `The required tool servers (...) cannot be checked.`
-- **Check:** Look at the first console line.
-- **Fix:** Nothing is needed. Use Claude Code if you need the check.
-- **Source:** `src/services/g4-autonomous-run-service.ts:375-378`
+- **Cause:** This is information, not an error. Codex, Hermes, and OpenCode do not report their tools at the start, so G4 cannot count them. The run goes on either way.
+- **Check:** Look at the first console lines.
+- **Fix:** Nothing is needed.
+- **Source:** `src/services/g4-autonomous-local-runner.ts`
 
-### The agent's required tool server "NAME" (STATUS) did not connect
+### Agent ready: N tools, N skills. Tool servers: NAME STATUS
 
-- **Cause:** A server listed in **Required Tool Servers** was not `connected` when a Claude Code run started. The status is what the agent reported, such as `failed`, `needs-auth`, `pending`, or `not configured` when the agent has no such server. With several servers the text reads `The agent's required tool servers ... did not connect`. It ends with `Start it (for example the G4 Hub or the recorder), then run again.` (`Start them` for several servers.)
-- **Check:** Read the first console line. It lists every tool server and its status.
-- **Fix:** Start the server or sign in to it, then start a new run. Check the spelling of the name in **Required Tool Servers**.
-- **Source:** `src/services/g4-autonomous-run-service.ts:399-410`
-
-### Stopping the agent: a required tool server is missing
-
-- **Cause:** This is the status the extension sets while it stops the agent because of the problem in the previous card. The run then ends as **failed**.
-- **Check:** Read the outcome notice in the result view.
-- **Fix:** See the previous card.
-- **Source:** `src/services/g4-autonomous-run-service.ts:414`
+- **Cause:** This is information, not an error. Claude Code reports what it started with, and every tool server with its status, such as `connected`, `failed`, `needs-auth`, or `pending`. The run goes on whatever the status, because many runs use skills and API calls instead of tool servers.
+- **Check:** Read the line when the agent cannot reach a tool it needs.
+- **Fix:** Start the server or sign in to it, then start a new run.
+- **Source:** `src/services/g4-autonomous-harness.ts`
 
 ### Failed to start "EXECUTABLE": REASON
 
@@ -219,23 +255,23 @@ These notices appear in the run form when `settings.autonomousSettings.harnesses
 ### The run failed (REASON): X of Y scenario flows saved
 
 - **Cause:** The agent exited with an error, or it exited with a code other than 0. REASON is the first of these that exists: the agent's own failed result, its last error event, the last line it wrote to standard error, or `the agent exited with code CODE`.
-- **Check:** Read the last `error` lines in the console, then `stderr.log` and `events.jsonl` in the run folder.
+- **Check:** Read the last `error` lines in the console, then `stderr.log` and `harness-output.jsonl` in the run folder. `run.json` lists the errors of the run under `result.errors`.
 - **Fix:** Fix what the reason names. The flows that were saved are still usable.
-- **Source:** `src/services/g4-autonomous-run-service.ts:689` and `:624`
+- **Source:** `src/services/g4-autonomous-local-runner.ts` and `src/services/g4-autonomous-run-service.ts`
 
 ### The run reached its time limit and was stopped: X of Y scenario flows saved
 
 - **Cause:** The run took longer than its **Time Limit (minutes)**, so the agent was stopped. A run has a limit only when one was set in the run dialog.
 - **Check:** Look at **Elapsed** and **Time Limit** on the running view, and at **Time Limit** in the **Autonomous Runs** section, which the dialog starts from.
 - **Fix:** Ask for fewer scenarios per run, raise the limit, or leave it empty for no limit.
-- **Source:** `src/services/g4-autonomous-run-service.ts:677`
+- **Source:** `src/services/g4-autonomous-run-service.ts`
 
 ### The run was stopped: X of Y scenario flows saved
 
 - **Cause:** You clicked **Stop**.
 - **Check:** Nothing to check. Any open recording was stopped and saved.
 - **Fix:** Start a new run for the scenarios that are missing.
-- **Source:** `src/services/g4-autonomous-run-service.ts:674`
+- **Source:** `src/services/g4-autonomous-run-service.ts`
 
 ---
 
@@ -248,14 +284,14 @@ These texts appear under a scenario name, as its `error`.
 - **Cause:** The agent ended, was stopped, or failed while a recording was open. The extension stopped the recording through the Hub so no recorder stays reserved, and saved what it captured. The scenario is marked `aborted`.
 - **Check:** Open the flow if there is one. It holds the actions recorded before the end.
 - **Fix:** Review the flow, then record the scenario again if it is incomplete.
-- **Source:** `src/services/g4-autonomous-run-service.ts:515`
+- **Source:** `src/services/g4-autonomous-local-runner.ts`
 
 ### The run ended while this scenario was recording, and the recording could not be stopped: REASON
 
 - **Cause:** As above, but the Hub could not stop the recording, for example because it lost the session or was not reachable.
 - **Check:** Check that the Hub is running, and read the reason.
 - **Fix:** Start the Hub again. Record the scenario again in a new run.
-- **Source:** `src/services/g4-autonomous-run-service.ts:527`
+- **Source:** `src/services/g4-autonomous-local-runner.ts`
 
 ---
 
@@ -268,7 +304,7 @@ These lines are written to the **G4 Extension** output channel only.
 - **Cause:** The extension tried to stop recordings the agent left open and the attempt failed as a whole, for example because the ledger could not be written.
 - **Check:** Open the Recorder panel and look for a recorder that stays reserved.
 - **Fix:** Fix the reason, then stop the recording from the Recorder panel if one is still open.
-- **Source:** `src/services/g4-autonomous-run-service.ts:559`
+- **Source:** `src/services/g4-autonomous-local-runner.ts`
 
 ### Autonomous run page could not re-read the manifest: REASON
 
@@ -282,7 +318,7 @@ These lines are written to the **G4 Extension** output channel only.
 - **Cause:** A part of the page that listens for run changes raised an error. Other listeners and the run are not affected.
 - **Check:** Close and reopen the tab.
 - **Fix:** If it repeats, report the reason.
-- **Source:** `src/services/g4-autonomous-run-service.ts:872`
+- **Source:** `src/services/g4-autonomous-run-service.ts`
 
 ---
 
@@ -398,42 +434,42 @@ The agent sees these lines when it calls `g4-recorder.ps1`. The exit code is in 
 ### The scenario folder 'FOLDER' is outside the run folder
 
 - **Cause:** The ledger was edited by hand and a scenario `folder` climbs out of the run folder. The helper refuses to write there.
-- **Check:** Open `scenarios.json` and look at the `folder` values.
+- **Check:** Open `ledger.json` and look at the `folder` values.
 - **Fix:** Use a folder like `scenarios/01-name`, or start a new run.
 - **Source:** `resources.autonomous/g4-recorder.ps1:374`
 
 ---
 
-## Messages of a run on the Hub
+## Messages of a run from the Hub
 
-These notices appear when **Run On** is **Hub**. The Hub checks each run itself, so its refusal is shown as it arrives.
+These notices appear when **Run from Hub** is on. The Hub checks each run itself, so its refusal is shown as it arrives, and no run folder is written.
 
-### The G4 Hub at URL did not list its harnesses and recorders
+### The G4 Hub at URL did not list its recorders
 
-- **Cause:** The Hub did not answer, or it answered the harness or recorder list with an error. A Hub without the harnesses API answers `HTTP 404`.
-- **Check:** Open the Hub address from your `manifest.json` in a browser and look for `/api/v4/g4/harnesses`.
-- **Fix:** Start or update the Hub, then click the **refresh** button next to **Harness**.
-- **Source:** `src/services/g4-hub-harness-run-service.ts`
+- **Cause:** The Hub did not answer, or it answered the recorder list with an error. A Hub without the recorders API answers `HTTP 404`.
+- **Check:** Open the Hub address from your `manifest.json` in a browser and look for `/api/v4/g4/recorders`.
+- **Fix:** Start or update the Hub, then click the **refresh** button next to **Hub Recorders**.
+- **Source:** `src/services/g4-hub-harness-runner.ts`
 
-### The G4 Hub offers no harness
+### The Hub has no registered recorders. Register one on the Hub, then refresh, or switch off Record Scenarios
 
-- **Cause:** The Hub settings configure no harness under `G4:Harnesses`, or every entry was skipped at the Hub's start.
-- **Check:** Open the Hub's `appsettings.json` and look at `G4:Harnesses`.
-- **Fix:** Add a harness with a `Name`, a `Type`, and an `Executable`, restart the Hub, and refresh the form.
+- **Cause:** The Hub answered with an empty recorder list.
+- **Check:** Open `/api/v4/g4/recorders` on the Hub.
+- **Fix:** Register a recorder on the Hub and click the **refresh** button next to **Hub Recorders**, or switch off **Record Scenarios** for a session that records nothing.
 - **Source:** `resources.components/automation-autonomous/automation-autonomous.js`
 
 ### The G4 Hub refused the run
 
-- **Cause:** The Hub answered `400`: the prompt is empty, the recorder is not registered, or the recording settings have no authentication. The Hub's own reason follows the colon.
-- **Check:** Look at the **Prompt**, the **Recorder**, and the `authentication` of your `manifest.json`.
-- **Fix:** Write a prompt, pick a registered recorder, or add your G4 token, then start again.
+- **Cause:** The Hub answered `400`. The Hub's own reason follows the colon, in the words of the cards under [Messages when you press Start](#messages-when-you-press-start): an unknown harness type, an empty prompt, a recorder named twice, a recording run without authentication, or `The harness executable 'NAME' was not found on the Hub's PATH; set the executable path in the request.`
+- **Check:** Look at the **Prompt**, **Executable on the Hub**, and the `authentication` of your `manifest.json`.
+- **Fix:** Fix what the reason names. For a missing program, install the tool on the Hub machine or enter its path in **Executable on the Hub**.
 - **Source:** `src/services/g4-hub-harness-client.ts`
 
-### The G4 Hub does not offer this harness
+### The G4 Hub does not know a recorder of the run
 
-- **Cause:** The Hub answered `404`: the harness was removed from the Hub settings after the form read the list.
-- **Check:** Click the **refresh** button next to **Harness**.
-- **Fix:** Pick a harness from the refreshed list.
+- **Cause:** The Hub answered `404`: a recorder you picked is not registered on the Hub, for example because it was removed after the form read the list.
+- **Check:** Click the **refresh** button next to **Hub Recorders**.
+- **Fix:** Pick a recorder from the refreshed list.
 - **Source:** `src/services/g4-hub-harness-client.ts`
 
 ### The recorder already serves another run
@@ -448,7 +484,14 @@ These notices appear when **Run On** is **Hub**. The Hub checks each run itself,
 - **Cause:** The event stream of a Hub run broke before the run ended. The Hub stops a run whose client went away, so no flows come back.
 - **Check:** Make sure the Hub still runs and the network between the machines is up.
 - **Fix:** Start the run again.
-- **Source:** `src/services/g4-hub-harness-run-service.ts`
+- **Source:** `src/services/g4-hub-harness-runner.ts`
+
+### The run failed (the G4 Hub ended the run without a result)
+
+- **Cause:** The Hub closed the event stream without its last event, which carries the result, so no flows come back.
+- **Check:** Look at the Hub's own log for the run.
+- **Fix:** Start the run again. Update the Hub when it keeps happening.
+- **Source:** `src/services/g4-hub-harness-runner.ts`
 
 ---
 

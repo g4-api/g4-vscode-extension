@@ -64,10 +64,10 @@ The same harness in `manifest.json` looks like this:
                 {
                     "arguments": [],
                     "efforts": [],
+                    "environment": {},
                     "executable": "<partition-folder>\\start-claude.cmd",
                     "models": [],
                     "name": "Claude (sandbox)",
-                    "requiredToolServers": [],
                     "type": "claude"
                 }
             ],
@@ -78,6 +78,8 @@ The same harness in `manifest.json` looks like this:
 ```
 
 If you leave **Name** empty, G4 names the harness after its tool and position, for example `claude 1`. A name that appears twice keeps only its first entry.
+
+> **📝 Note:** An older harness entry with `requiredToolServers` still loads. G4 no longer reads that field and shows no notice for it; many runs use skills and API calls instead of tool servers.
 
 > **📝 Note:** Hermes reads its model provider and its tool servers (MCP servers) from its own home folder, the one `HERMES_HOME` names. G4 passes nothing about tool servers to Hermes, so configure the `g4` and recorder servers in that home as you do for the other tools. For **Launcher or Executable**, enter the `hermes.exe` of your Hermes install, or a launcher that sets `HERMES_HOME`.
 
@@ -94,6 +96,10 @@ G4 decides where the agent runs from the file extension of the executable:
 
 The run form shows which one you picked under the harness field: **Runs inside its sandbox partition.** or **Runs on this machine with your own login.**
 
+G4 looks for the program before the run starts, as the Hub does. A path with a folder must exist. A bare name such as `claude` is looked up on your `PATH`, with each executable extension, so `claude` finds `claude.cmd`. When nothing is found, the run does not start and the form says, for example, `The harness executable 'codex' was not found on the PATH of this machine; set the executable path in the harness settings.`
+
+> **📝 Note:** When the **Run from Hub** switch is on, this path is never sent to the Hub. The Hub runs the program you name in **Executable on the Hub**, or the tool's own command from the Hub's `PATH` (see Module 5).
+
 > **💡 Tip:** A partition launcher is created by your sandbox setup, in a folder like `<partition-folder>\start-claude.cmd`. Browse for it with the folder button next to the field.
 
 For a plain executable on your own machine, you can put extra command-line arguments in the **Extra Arguments** list, for example a permission mode. They are placed before the arguments G4 adds itself.
@@ -109,7 +115,7 @@ A `.cmd` or `.bat` launcher is started through `cmd.exe`. G4 refuses to start it
 - a carriage return, a line feed, or a null character
 - a trailing backslash `\` at the end of the path or argument
 
-When one of them is present, the run does not start and the form shows `The run could not start: The argument "..." holds a character a launcher cannot pass on safely.` Remove the character and try again. A plain executable (not `.cmd` or `.bat`) is not checked this way.
+When one of them is present, the agent is not started: the run ends as **failed** and its message reads `The run failed (The run could not start: The argument "..." holds a character a launcher cannot pass on safely.)`. Remove the character and try again. A plain executable (not `.cmd` or `.bat`) is not checked this way.
 
 ---
 
@@ -130,4 +136,4 @@ If a harness entry cannot run, the form shows a notice that says why and skips t
 
 ---
 
-**Next up** 👉 [Module 3: Models, efforts, and required tool servers](03-models-efforts-and-tool-servers.md)
+**Next up** 👉 [Module 3: Models, efforts, and environment](03-models-efforts-and-tool-servers.md)

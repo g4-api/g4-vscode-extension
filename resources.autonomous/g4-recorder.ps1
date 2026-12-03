@@ -8,9 +8,11 @@
     recording right before it performs a scenario, stops it right after (the flow is saved into the scenario's
     folder), and reports the scenario's result.
 
-    The script keeps the run ledger (scenarios.json in the run folder) up to date after every call, so the
-    extension can show the progress and so a run that ends early can still be closed. Only one recording is
-    open at a time, because the recorders capture the whole desktop.
+    The script keeps the run ledger (ledger.json in the run folder) up to date after every call, so the
+    extension can report each stopped recording and so a run that ends early can still be closed. Only one
+    recording is open at a time, because the recorders capture the whole desktop. A scenario gets its folder
+    (scenarios/NN-name) when its first recording starts, numbered in recording order, so the folders match the
+    flows of the run result.
 
     The Hub endpoint, the recorders, and each recorder's excluded events (actions such as SubmitForm that are
     removed from the saved flow) and DOM context setting come from recording-request.json in the run folder. The G4
@@ -77,7 +79,7 @@ $ErrorActionPreference = 'Stop'
 
 # The run folder is the folder of this script; every file the script reads or writes lives in it.
 $script:RunFolder = $PSScriptRoot
-$script:LedgerPath = Join-Path -Path $script:RunFolder -ChildPath 'scenarios.json'
+$script:LedgerPath = Join-Path -Path $script:RunFolder -ChildPath 'ledger.json'
 $script:RequestPath = Join-Path -Path $script:RunFolder -ChildPath 'recording-request.json'
 
 # Exit codes the agent can act on.
@@ -111,14 +113,13 @@ function Add-LedgerScenario {
         [string]$Name
     )
 
-    # Number the scenario after the existing ones and give it its own folder.
+    # Number the scenario after the existing ones; its folder is given when its first recording starts.
     $index = @($Ledger.scenarios).Count + 1
-    $folder = 'scenarios/{0:D2}-{1}' -f $index, (ConvertTo-ScenarioSlug -Name $Name)
 
     $ledgerScenario = [pscustomobject]@{
         error = ''
         flowPath = ''
-        folder = $folder
+        folder = ''
         index = $index
         name = $Name
         note = ''
@@ -968,7 +969,7 @@ function Save-Ledger {
 
     # Write a temporary file next to the ledger.
     $ledgerText = ConvertTo-Json -InputObject $Ledger -Depth 6
-    $temporaryPath = Join-Path -Path $script:RunFolder -ChildPath 'scenarios.json.tmp'
+    $temporaryPath = Join-Path -Path $script:RunFolder -ChildPath 'ledger.json.tmp'
     $encoding = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false
 
     try {
@@ -1059,6 +1060,13 @@ function Start-ScenarioRecording {
         Save-Ledger -Ledger $Ledger
 
         return New-ActionResult -ExitCode $script:ExitCodeHubFailure -Message ("Recording did not start for '$Name'. $message")
+    }
+
+    # Give a scenario its folder on its first recording, numbered after the scenarios recorded before it, so the
+    # folders follow the order of the run result's flows.
+    if ("$($ledgerScenario.folder)".Length -eq 0) {
+        $recordedCount = @($Ledger.scenarios | Where-Object { "$($_.folder)".Length -gt 0 }).Count
+        $ledgerScenario.folder = 'scenarios/{0:D2}-{1}' -f ($recordedCount + 1), (ConvertTo-ScenarioSlug -Name $Name)
     }
 
     # Keep the session so stop (or the extension, after an early end) can close it.

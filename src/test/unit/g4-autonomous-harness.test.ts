@@ -298,15 +298,4 @@ describe('G4AutonomousHarness agent start', () => {
         assert.equal(readyEvent.text, 'Agent ready: 3 tools, 2 skills. Tool servers: g4 connected, g4-uia-recorder failed.');
     });
 
-    it('finds the required tool servers that are not connected, missing ones included', () => {
-        const [, readyEvent] = G4AutonomousHarness.convertFromOutputLine('claude', initLine);
-        const inventory = readyEvent.inventory as NonNullable<typeof readyEvent.inventory>;
-
-        assert.deepEqual(G4AutonomousHarness.getUnconnectedToolServers([], inventory), []);
-        assert.deepEqual(G4AutonomousHarness.getUnconnectedToolServers(['G4'], inventory), []);
-        assert.deepEqual(G4AutonomousHarness.getUnconnectedToolServers(['g4-uia-recorder', 'g4', 'browser'], inventory), [
-            { name: 'g4-uia-recorder', status: 'failed' },
-            { name: 'browser', status: 'not configured' }
-        ]);
-    });
 });

@@ -389,8 +389,8 @@ function addHarness() {
         executable: '',
         models: [],
         efforts: [...DEFAULT_HARNESS_EFFORTS],
-        requiredToolServers: [],
-        arguments: []
+        arguments: [],
+        environment: {}
     });
     setPath(globalThis.STATE, 'settings.autonomousSettings.harnesses', harnesses);
     updateSection('autonomous');
@@ -953,8 +953,19 @@ function newManifest() {
     }
 
     // Harness lists are edited one entry per box as well, and the names and paths are trimmed; a value that
-    // is not text (a hand edit) becomes empty instead of '[object Object]'.
+    // is not text (a hand edit) becomes empty instead of '[object Object]'. An environment keeps its named text
+    // values as written, since a key or a path can hold meaningful spaces.
     const getCleanText = (value) => (typeof value === 'string' ? value.trim() : '');
+    const getCleanEnvironment = (environment) => {
+        const isEnvironmentObject = environment !== null && typeof environment === 'object' && !Array.isArray(environment);
+        const entries = isEnvironmentObject
+            ? Object.entries(environment)
+            : [];
+
+        return Object.fromEntries(entries
+            .map(([name, value]) => [name.trim(), value])
+            .filter(([name, value]) => name.length > 0 && typeof value === 'string'));
+    };
     const harnesses = manifest.settings?.autonomousSettings?.harnesses;
     const harnessList = Array.isArray(harnesses) ? harnesses : [];
 
@@ -970,8 +981,8 @@ function newManifest() {
         harness.executable = getCleanText(harness.executable);
         harness.models = getCleanList(harness.models);
         harness.efforts = getCleanList(harness.efforts);
-        harness.requiredToolServers = getCleanList(harness.requiredToolServers);
         harness.arguments = getCleanList(harness.arguments);
+        harness.environment = getCleanEnvironment(harness.environment);
     }
 
     // A recorder's excluded events are edited one name per box as well: keep { name } objects with a trimmed,
@@ -2645,8 +2656,8 @@ function writeField({ label, hint, suffix, required, testId, control }) {
 }
 
 /**
- * Builds one harness card: its name, tool, executable, the models and efforts it offers, the tool
- * servers a run requires, and its extra arguments.
+ * Builds one harness card: its name, tool, executable, the models and efforts it offers, its extra
+ * arguments, and the environment values its process gets.
  *
  * @param {object} harness - The harness entry.
  * @param {number} index - The entry's position.
@@ -2718,20 +2729,22 @@ function writeHarnessCard(harness, index) {
         testId: `${testId}-efforts`
     })}
         ${writeListRows({
-        path: `${base}.requiredToolServers`,
-        label: 'Required Tool Servers',
-        hint: 'MCP server names, for example g4-uia-recorder for the screen tools. A Claude Code run stops at once when one does not connect. Hermes reads its servers from its own home (HERMES_HOME).',
-        isUnique: true,
-        emptyText: 'No required tool servers. Nothing is checked at the start.',
-        testId: `${testId}-required-tool-servers`
-    })}
-        ${writeListRows({
         path: `${base}.arguments`,
         label: 'Extra Arguments',
         hint: "Advanced. Placed before the run's own arguments, for example a permission mode for a machine run.",
         isOrdered: true,
         emptyText: 'No extra arguments.',
         testId: `${testId}-arguments`
+    })}
+        ${writeKeyValue({
+        path: `${base}.environment`,
+        label: 'Environment Variables',
+        hint: 'Set for the harness process only, on this machine or on the Hub, for example a model provider key or HERMES_HOME. Never logged.',
+        keyPlaceholder: 'NAME',
+        valuePlaceholder: 'value',
+        addLabel: 'Add Variable',
+        emptyText: 'No environment variables.',
+        testId: `${testId}-environment`
     })}
     </g4-card>`;
 }

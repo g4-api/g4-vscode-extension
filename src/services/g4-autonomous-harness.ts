@@ -16,12 +16,6 @@ import type { AutonomousHarnessType } from './g4-autonomous-settings';
 // Longest text kept for one event, so a huge tool input or answer cannot flood the page or the log.
 const EVENT_TEXT_LIMIT = 400;
 
-// Status Claude Code gives a tool server that started and answered.
-const CONNECTED_STATUS = 'connected';
-
-// Status given to a required tool server the agent does not have at all.
-const NOT_CONFIGURED_STATUS = 'not configured';
-
 // Status given to a tool server whose entry carries no status.
 const UNKNOWN_STATUS = 'unknown';
 
@@ -131,38 +125,6 @@ export class G4AutonomousHarness {
     }
 
     /**
-     * Finds the required tool servers the agent started without.
-     *
-     * @remarks
-     * Compute-only. A required server counts only when the agent reports it as connected; a server that
-     * failed, still waits for a login, or is missing altogether is returned with that status, in the order
-     * of the required list. Names are compared without regard to case.
-     *
-     * @param requiredNames - The servers the harness requires.
-     * @param inventory - What the agent reported at its start.
-     * @returns The required servers that are not connected; empty when the run can go on.
-     */
-    public static getUnconnectedToolServers(requiredNames: string[], inventory: AutonomousAgentInventory): AutonomousToolServer[] {
-        // Look each required server up; a missing one is reported as not configured.
-        const unconnectedServers: AutonomousToolServer[] = [];
-
-        for (const requiredName of requiredNames) {
-            const server = inventory.toolServers.find((candidate) => candidate.name.toLowerCase() === requiredName.toLowerCase());
-            const isConnected = server?.status === CONNECTED_STATUS;
-
-            if (isConnected) {
-                continue;
-            }
-
-            const unconnectedServer = server ?? { name: requiredName, status: NOT_CONFIGURED_STATUS };
-
-            unconnectedServers.push(unconnectedServer);
-        }
-
-        return unconnectedServers;
-    }
-
-    /**
      * Reads the events of one Claude Code stream-json object.
      *
      * @remarks
@@ -178,7 +140,7 @@ export class G4AutonomousHarness {
         const isInit = output.type === 'system' && output.subtype === 'init';
 
         if (isInit) {
-            // It also lists what the agent can use, so the run can tell a missing tool server at once.
+            // It also lists what the agent can use, which the console shows as the agent's start line.
             const inventory = G4AutonomousHarness.getInventory(output);
             const readyEvent: AutonomousAgentEvent = {
                 ...G4AutonomousHarness.newEvent('ready', G4AutonomousHarness.getInventoryText(inventory)),
@@ -736,7 +698,8 @@ export interface AutonomousAgentEvent {
  * What an agent reported at its start: how many tools and skills it has, and the state of its tool servers.
  *
  * @remarks
- * Only Claude Code reports this; it lets a run stop before the agent works without the screen tools.
+ * Only Claude Code reports this; the console shows it as the agent's start line, so a tool server that did not
+ * connect is plain to see.
  */
 export interface AutonomousAgentInventory {
     /** The number of skills the agent loaded. */
@@ -754,7 +717,7 @@ export interface AutonomousAgentInventory {
  *
  * @remarks
  * Models only the name and status of a Claude Code `mcp_servers` entry; its source and any other field are
- * not used by the start check.
+ * not shown.
  */
 export interface AutonomousToolServer {
     /** The server name, as the agent's configuration names it. */

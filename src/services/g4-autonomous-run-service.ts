@@ -1,154 +1,114 @@
 /*
- * Owns the autonomous exploratory run: prepares the run folder, starts the agent, follows its output and its
- * scenario ledger, and closes the run.
+ * Owns the autonomous run shown on the run page: starts it on the runner the user picked (this machine or the G4
+ * Hub), follows its contract events, keeps the run state, and writes the run folder's shared files from the run
+ * result.
  *
  * RESOURCES:
- * Run folder layout: brief.md, recording-request.json, g4-recorder.ps1, scenarios.json, scenarios/<nn-name>/flow.json,
- * events.jsonl, stderr.log, final-message.md, run.json
+ * Run contract: g4-harness-run-contract.ts (mirror of the Hub's HarnessModels.cs)
+ * Shared run folder files (both runners): events.jsonl, run.json, final-message.md, scenarios.json,
+ * scenarios/<nn-name>/flow.json
  */
 import * as fs from 'node:fs';
 import * as fsPromises from 'node:fs/promises';
 import * as path from 'node:path';
 
-import { G4RecordingsClient } from '../clients/g4-recordings-client';
-
 import { Utilities } from '../extensions/utilities';
 
-import {
-    G4AutonomousBrief,
-    RECORDER_HELPER_FILE_NAME
-} from './g4-autonomous-brief';
-import {
-    FINAL_MESSAGE_FILE_NAME,
-    G4AutonomousHarness
-} from './g4-autonomous-harness';
-import { G4AutonomousProcess } from './g4-autonomous-process';
 import { G4AutonomousSettings } from './g4-autonomous-settings';
-import { G4RecordedEventsFilter } from './g4-recorded-events-filter';
-import { G4RecorderSandboxService } from './g4-recorder-sandbox-service';
-import { G4RecorderSelfIdentityService } from './g4-recorder-self-identity-service';
-import { G4RecordingService } from './g4-recording-service';
-import { G4ServiceHealth } from './g4-service-health';
-
-import type { RecordingJob } from '../clients/g4-recordings-client';
+import { G4BrandingService } from './g4-branding-service';
 
 import type { Logger } from '../logging/logger';
 
+import type { AutonomousAgentEventKind } from './g4-autonomous-harness';
 import type {
-    AutonomousAgentEvent,
-    AutonomousAgentEventKind,
-    AutonomousAgentInventory,
-    AutonomousToolServer
-} from './g4-autonomous-harness';
-import type { AutonomousHarness } from './g4-autonomous-settings';
-import type { RecorderEventFilter } from './g4-recorded-events-filter';
-import type { RecorderOptions } from './g4-recording-service';
-import { G4BrandingService } from '../services/g4-branding-service';
+    HarnessFlow,
+    HarnessRunEvent,
+    HarnessRunner,
+    HarnessRunRequest,
+    HarnessRunResult,
+    HarnessRunStatus
+} from './g4-harness-run-contract';
 
-// Environment variable that hands the G4 authentication to the recorder helper without writing it to disk.
-const AUTHENTICATION_VARIABLE = 'G4_AUTONOMOUS_AUTHENTICATION';
-
-// A byte order mark at the start of a file, which JSON.parse refuses. Linear: one anchored character.
-const BYTE_ORDER_MARK_PATTERN = /^\uFEFF/;
-
-// Fallback G4 Hub endpoint when the manifest names no g4Server, matching the rest of the extension.
-const DEFAULT_HUB_URL = 'http://localhost:9944';
-
-// Window-title fragment of the VS Code Extension Development Host, excluded when its process ids are unknown.
-const DEVELOPMENT_HOST_TITLE = 'Extension Development Host';
+// How each contract event kind reaches the console; kinds left out (session, completed) carry run data, not a line.
+const CONSOLE_KINDS: Record<string, AutonomousAgentEventKind> = {
+    error: 'error',
+    flow: 'result',
+    ready: 'ready',
+    result: 'result',
+    run: 'ready',
+    text: 'text',
+    tool: 'tool'
+};
 
 // Most recent agent events kept for the page; a reopened tab shows them again.
 const EVENT_HISTORY_LIMIT = 200;
 
-// Milliseconds in a minute, for the run's time limit.
-const MILLISECONDS_PER_MINUTE = 60 * 1000;
+// Longest scenario folder name part, so a path stays well under the Windows path limit; the helper uses the same.
+const SCENARIO_SLUG_LIMIT = 40;
 
-// How often the scenario ledger is read for changes while the agent runs.
-const LEDGER_POLL_MILLISECONDS = 1000;
+// Folder name part of a scenario whose name holds nothing a folder name can keep; the helper uses the same.
+const DEFAULT_SCENARIO_SLUG = 'scenario';
 
-// Most recent standard error lines kept to explain a failed run.
-const STDERR_TAIL_LIMIT = 20;
+// Characters a scenario folder name does not keep; each run becomes one hyphen. Linear: one negated class.
+const UNSAFE_SLUG_PATTERN = /[^a-z0-9]+/g;
 
 /**
- * Runs one autonomous exploratory run at a time and reports its progress to listeners (the run page).
+ * Runs one autonomous run at a time, on the local runner or the Hub runner, and reports its progress to listeners
+ * (the run page).
  *
  * @remarks
- * The agent owns the recordings: it plans, starts, and stops a recording per scenario through the helper
- * script in the run folder, and the helper keeps the scenario ledger. This service never records. It
- * prepares the run (the recording request with the picked recorders and this VS Code excluded, the
- * helper, an empty ledger, and the brief), starts the harness, follows its output and the ledger, and
- * closes the run. Only when the agent has ended (finished, stopped, failed, or timed out) does the
- * service touch the ledger itself: a recording the agent left open is stopped through the Hub so no
- * recorder stays reserved, and its scenario is marked aborted. State lives in memory and survives a
- * closed tab; reloading the window ends the agent with the extension host.
+ * Reads only the shared run contract: it hands the runner the request, opens the run folder when the runner accepts
+ * the run, keeps every contract event in `events.jsonl`, shows the events as console lines, shows each `flow` event
+ * as a stopped recording, and turns the `completed` event's result into the run folder's shared files and the
+ * scenario list. Which runner ran never changes the folder layout or the page. State lives in memory and survives a
+ * closed tab; reloading the window ends a local agent with the extension host, and closes a Hub run's stream.
  */
 export class G4AutonomousRunService {
-    /** The latest agent events, oldest first, at most {@link EVENT_HISTORY_LIMIT}. */
+    /** The latest console lines, oldest first, at most {@link EVENT_HISTORY_LIMIT}. */
     private _events: AutonomousRunEventEntry[] = [];
 
-    /** The harness of the current run; undefined before the agent starts. */
-    private _harness: AutonomousHarness | undefined;
+    /** The run's transcript file (events.jsonl); open from the run folder's creation until the run ends. */
+    private _eventsStream: fs.WriteStream | undefined;
 
-    /** Whether the agent's start was already reported, so it is checked and shown once. */
-    private _isAgentReady = false;
+    /** Whether the run's completed event arrived; later events are ignored. */
+    private _isCompleted = false;
 
-    /** Whether a stop was requested by the user, so the outcome reads "stopped" rather than "failed". */
-    private _isStopRequested = false;
-
-    /** Whether the run hit its time limit, so the outcome reads "timed out". */
-    private _isTimedOut = false;
-
-    /** The last error the agent reported, used to explain a failed run. */
+    /** The last error event of the run, used to explain a failed run whose result names no error. */
     private _lastErrorText = '';
-
-    /** The final `result` event of the run, when the harness printed one. */
-    private _lastResultEvent: AutonomousAgentEvent | undefined;
-
-    /** The ledger text last read, so listeners hear only about real changes. */
-    private _ledgerText = '';
-
-    /** Timer that reads the ledger while the agent runs. */
-    private _ledgerTimer: NodeJS.Timeout | undefined;
 
     /** Receives every run change; the run page registers while it is open. */
     private readonly _listeners = new Set<(change: AutonomousRunChange) => void>();
 
-    /** Logger for the run's lifecycle; never receives the prompt text or the authentication. */
+    /** Logger for the run's lifecycle; never receives the prompt text, the environment, or the authentication. */
     private readonly _logger: Logger;
 
-    /** The running agent process. */
-    private _process: G4AutonomousProcess | undefined;
+    /** The runner of the current or last run. */
+    private _runner: HarnessRunner | undefined;
 
-    /** The shared recording service, read to refuse a run while a manual recording is open. */
-    private readonly _recordingService: G4RecordingService;
+    /** The runners, by where they run. */
+    private readonly _runners: Record<AutonomousRunnerName, HarnessRunner>;
 
-    /** The scenarios of the run's ledger. */
+    /** The scenarios: one per stopped recording while the run runs, then one per flow of the result. */
     private _scenarios: AutonomousScenario[] = [];
 
     /** The run's state; `idle` before the first run. */
     private _state: AutonomousRunState = G4AutonomousRunService.newIdleState();
 
-    /** The last standard error lines of the agent. */
-    private _stderrTail: string[] = [];
-
-    /** Timer that stops the agent at the time limit. */
-    private _timeoutTimer: NodeJS.Timeout | undefined;
-
-    /** Why the run was stopped for a required tool server the agent lacked; empty otherwise. */
-    private _toolServerFailure = '';
+    /** Settles once the finished run's files are written; tests wait on it. */
+    private _whenFinished: Promise<void> = Promise.resolve();
 
     /**
      * Creates the run service.
      *
-     * @param options - The logger and the shared recording service.
+     * @param options - The logger and the two runners.
      */
     constructor(options: AutonomousRunServiceOptions) {
         this._logger = options.logger;
-        this._recordingService = options.recordingService;
+        this._runners = { hub: options.hubRunner, local: options.localRunner };
     }
 
     /**
-     * Whether a run is being prepared, running, or stopping.
+     * Whether a run is being started, running, or stopping.
      */
     public get isRunning(): boolean {
         return ['starting', 'running', 'stopping'].includes(this._state.phase);
@@ -163,8 +123,7 @@ export class G4AutonomousRunService {
             scenarios: [...this._scenarios],
             state: {
                 ...this._state,
-                recorderNames: [...this._state.recorderNames],
-                toolServers: [...this._state.toolServers]
+                recorderNames: [...this._state.recorderNames]
             }
         };
     }
@@ -184,69 +143,161 @@ export class G4AutonomousRunService {
     }
 
     /**
-     * Reads a scenario ledger written by the recorder helper.
+     * Names the console line kind of a contract event.
      *
      * @remarks
-     * Compute-only. The helper writes the ledger atomically, but an agent could still edit it, so every
-     * field is narrowed and a ledger that is not valid JSON yields no scenarios.
+     * Compute-only. `run` (the runner started the run) is shown as a start line and `flow` (a recording stopped) as a
+     * result line; `session` names the agent's session and `completed` carries the result, so neither is a line.
      *
-     * @param ledgerText - The ledger file text.
-     * @returns The scenarios, in ledger order.
+     * @param kind - The contract event kind.
+     * @returns The console kind, or an empty string when the event is not a console line.
      */
-    public static convertFromLedgerText(ledgerText: string): AutonomousScenario[] {
-        // A ledger that cannot be read has no scenarios to show.
-        let ledger: any;
+    public static convertToConsoleKind(kind: string): AutonomousAgentEventKind | '' {
+        return Object.hasOwn(CONSOLE_KINDS, kind)
+            ? CONSOLE_KINDS[kind]
+            : '';
+    }
 
-        try {
-            ledger = JSON.parse(ledgerText.replace(BYTE_ORDER_MARK_PATTERN, ''));
-        } catch {
-            return [];
+    /**
+     * Turns the flows of a run result into the scenario list of the page and of scenarios.json.
+     *
+     * @remarks
+     * Compute-only. One scenario per flow, in the result's order, each in its own numbered folder named after the
+     * scenario, or after the recording id when the runner does not name scenarios (the Hub). A recording that
+     * captured nothing gets a scenario without a flow file. A verdict the runner does not know reads `pending`.
+     *
+     * @param flows - The result's flows.
+     * @returns The scenarios.
+     */
+    public static convertToScenarios(flows: HarnessFlow[]): AutonomousScenario[] {
+        return flows.map((flowEntry, position) => {
+            // Number the folder by the flow's position and name it so it cannot climb out of the run folder.
+            const index = position + 1;
+            const folderName = G4AutonomousRunService.getScenarioSlug(flowEntry.name || flowEntry.recordingId);
+            const folder = `scenarios/${String(index).padStart(2, '0')}-${folderName}`;
+            const isFlowKept = flowEntry.flow !== null;
+            const flowPath = isFlowKept
+                ? `${folder}/flow.json`
+                : '';
+            const recording = isFlowKept
+                ? 'saved'
+                : 'empty';
+
+            return {
+                flowPath,
+                folder,
+                index,
+                name: flowEntry.name || `Recording ${flowEntry.recordingId}`,
+                note: flowEntry.note,
+                recorder: flowEntry.recorder,
+                recording,
+                recordingId: flowEntry.recordingId,
+                result: flowEntry.result || 'pending',
+                ruleCount: G4AutonomousRunService.getRuleCount(flowEntry.flow)
+            };
+        });
+    }
+
+    /**
+     * Explains the outcome of a run in one sentence for the page and the log.
+     *
+     * @remarks
+     * Compute-only. A recording run counts its saved flows; a session that records nothing says nothing about flows.
+     *
+     * @param options - The outcome, the failure reason, whether the run records, and the flow counts.
+     * @returns The sentence.
+     */
+    public static getOutcomeMessage(options: OutcomeMessageOptions): string {
+        const { isRecording, outcome, reason, savedCount, totalCount } = options;
+
+        // Name the run by what it did, and count the flows of a recording run.
+        const totalsText = isRecording
+            ? `: ${savedCount} of ${totalCount} scenario flows saved`
+            : '';
+        const runText = isRecording
+            ? 'run'
+            : 'session';
+        const reasonText = reason.length > 0
+            ? reason
+            : 'no reason was given';
+
+        switch (outcome) {
+            case 'completed':
+                return `The agent finished${totalsText}.`;
+
+            case 'stopped':
+                return `The ${runText} was stopped${totalsText}.`;
+
+            case 'timedOut':
+                return `The ${runText} reached its time limit and was stopped${totalsText}.`;
+
+            default:
+                return `The ${runText} failed (${reasonText})${totalsText}.`;
         }
+    }
 
-        const entries: unknown[] = Array.isArray(ledger?.scenarios) ? ledger.scenarios : [];
-        const getText = (value: unknown): string => (typeof value === 'string' ? value : '');
+    /**
+     * Lists the shared files a finished run writes into its run folder, and the scenarios they make.
+     *
+     * @remarks
+     * Compute-only, so the folder layout is unit tested; both runners get the same layout. One
+     * `scenarios/NN-<name>/flow.json` per kept flow (an empty recording gets a scenario but no file), `scenarios.json`
+     * with the scenarios, `final-message.md` when the agent answered, and `run.json` last, with the run state, the
+     * result's summary, and the scenario totals.
+     *
+     * @param options - The finished run state and the run result.
+     * @returns The files, with paths relative to the run folder, and the scenarios.
+     */
+    public static getRunFiles(options: RunFilesOptions): AutonomousRunFiles {
+        const { result, state } = options;
+        const scenarios = G4AutonomousRunService.convertToScenarios(result.flows);
 
-        // Narrow every field, so a hand-edited ledger cannot put objects into the page.
-        return entries
-            .filter((entry): entry is Record<string, unknown> => {
-                const isObjectEntry = entry !== null && typeof entry === 'object';
+        // Write each kept flow where its scenario points.
+        const flowFiles: AutonomousRunFile[] = scenarios
+            .map((scenario, position) => ({ flow: result.flows[position].flow, scenario }))
+            .filter((entry) => entry.flow !== null)
+            .map((entry) => ({
+                relativePath: entry.scenario.flowPath,
+                text: G4AutonomousRunService.convertToJsonText(entry.flow)
+            }));
 
-                return isObjectEntry;
-            })
-            .map((entry, position) => {
-                // A missing or non-numeric number falls back to the scenario's position and to no actions.
-                const indexValue = Number(entry.index);
-                const ruleCountValue = Number(entry.ruleCount);
-                const index = Number.isFinite(indexValue)
-                    ? indexValue
-                    : position + 1;
-                const ruleCount = Number.isFinite(ruleCountValue)
-                    ? ruleCountValue
-                    : 0;
+        // Summarize the result without its flows, and count the scenarios by their verdicts.
+        const runSummary = {
+            ...state,
+            exitCode: result.exitCode,
+            result: {
+                durationMilliseconds: result.durationMilliseconds,
+                errors: result.errors,
+                harness: result.harness,
+                runId: result.runId,
+                status: result.status
+            },
+            scenarios: {
+                failed: scenarios.filter((scenario) => scenario.result === 'failed').length,
+                passed: scenarios.filter((scenario) => scenario.result === 'passed').length,
+                saved: flowFiles.length,
+                total: scenarios.length
+            }
+        };
 
-                return {
-                    error: getText(entry.error),
-                    flowPath: getText(entry.flowPath),
-                    folder: getText(entry.folder),
-                    index,
-                    name: getText(entry.name),
-                    note: getText(entry.note),
-                    recording: getText(entry.recording) || 'planned',
-                    result: getText(entry.result) || 'pending',
-                    ruleCount,
-                    sessionId: getText(entry.sessionId),
-                    startedAt: getText(entry.startedAt),
-                    stoppedAt: getText(entry.stoppedAt)
-                };
-            });
+        // Keep the answer next to the flows only when the agent gave one.
+        const answerFiles: AutonomousRunFile[] = result.finalMessage.length > 0
+            ? [{ relativePath: 'final-message.md', text: `${result.finalMessage}\n` }]
+            : [];
+
+        return {
+            files: [
+                ...flowFiles,
+                { relativePath: 'scenarios.json', text: G4AutonomousRunService.convertToJsonText({ scenarios, version: 1 }) },
+                ...answerFiles,
+                { relativePath: 'run.json', text: G4AutonomousRunService.convertToJsonText(runSummary) }
+            ],
+            scenarios
+        };
     }
 
     /**
      * Creates the run folder: a timestamp under the runs folder, made unique when two runs start in the same second.
-     *
-     * @remarks
-     * Public because the Hub runner (`G4HubHarnessRunService`) names its run folders the same way, so the
-     * runs of both runners sort together in the runs folder.
      *
      * @param runsFolder - The absolute runs folder.
      * @returns The absolute run folder, created.
@@ -285,239 +336,148 @@ export class G4AutonomousRunService {
     }
 
     /**
-     * Starts an autonomous run.
+     * Starts a run on the runner the user picked.
      *
      * @remarks
-     * Checks everything that can be checked before the agent starts (no other run, no manual recording,
-     * a known harness, model, and effort, picked recorders, a prompt, an open workspace, a reachable Hub),
-     * then prepares the run folder and starts the harness. The run continues in the background; listeners
-     * hear about every change. Nothing is written when a check fails.
+     * Refuses only what this service needs: one run at a time and a runs folder (an open workspace). Everything else
+     * is the runner's to refuse, and a refusal leaves nothing behind. Once the runner accepts, the run continues in
+     * the background and listeners hear about every change.
      *
-     * @param request - What the user picked on the run page.
+     * @param start - The request, the runner, and the page's names for the run.
      * @returns An empty string when the run started, or why it did not.
      */
-    public async startRun(request: AutonomousRunRequest): Promise<string> {
-        // Refuse what cannot run before touching the disk.
-        const manifest = Utilities.getManifest();
-        const settings = G4AutonomousSettings.resolveAutonomousSettings(manifest);
-        const harness = settings.harnesses.find((candidate) => candidate.name === request.harnessName);
-        // A harness-only session records nothing, so it takes no recorders whatever the page sent.
-        const recorders = request.isRecording
-            ? Utilities.resolveEventsCaptureOptions().filter((recorder) => request.recorders.includes(recorder.baseUrl))
-            : [];
-        const startIssue = this.getStartIssue({ harness, recorders, request });
+    public async startRun(start: AutonomousRunStart): Promise<string> {
+        const { harnessName, hubUrl, isHub, request, runsFolder } = start;
 
-        if (startIssue.length > 0) {
-            return startIssue;
+        // One run at a time across both runners, since both drive a screen; a run needs a folder to go to.
+        if (this.isRunning) {
+            return 'An autonomous run is already running.';
         }
 
-        // The Hub runs every recording the agent starts, so it must answer before the agent begins.
-        const hubUrl = Utilities.getG4Endpoint() || DEFAULT_HUB_URL;
-        const isHubAlive = await G4ServiceHealth.testPing(hubUrl);
-
-        if (!isHubAlive) {
-            return G4BrandingService.getText(`The {hub} does not answer at ${hubUrl}. Start the Hub, then start the run again.`);
+        if (runsFolder.length === 0) {
+            return G4BrandingService.getText('Open a {product} project folder before starting an autonomous run.');
         }
 
-        // Mark the run as starting at once, so a second click cannot start another one. The time limit is the
-        // one the user set for this run; 0 means the agent runs until it ends or is stopped.
-        const runHarness = harness as AutonomousHarness;
-        const timeoutMinutes = G4AutonomousSettings.resolveTimeoutMinutes(request.timeoutMinutes);
-        const workspaceFolder = request.workspaceFolder;
-        const runFolder = await G4AutonomousRunService.newRunFolder(path.resolve(workspaceFolder, settings.runsFolder));
+        // Mark the run as starting at once, so a second click cannot start another one.
+        const runner = isHub
+            ? this._runners.hub
+            : this._runners.local;
+        const startMessage = isHub
+            ? G4BrandingService.getText('Asking the {hub} to start the run.')
+            : 'Preparing the run.';
 
-        this.resetRun();
+        this.resetRun(runner);
         this.setState({
-            effort: request.effort,
-            finishedAt: '',
-            harnessName: runHarness.name,
-            isRecording: request.isRecording,
-            isSandbox: runHarness.isSandbox,
-            message: 'Preparing the run folder.',
-            model: request.model,
-            outcome: '',
+            ...G4AutonomousRunService.newIdleState(),
+            effort: request.harness.effort,
+            harnessName,
+            harnessType: request.harness.type,
+            hubUrl: isHub ? hubUrl : '',
+            isHub,
+            isRecording: request.recorders.length > 0,
+            isSandbox: !isHub && G4AutonomousSettings.testSandboxLauncher(request.harness.executable),
+            message: startMessage,
+            model: request.harness.model,
             phase: 'starting',
-            recorderNames: recorders.map((recorder) => G4AutonomousSettings.getRecorderName(recorder)),
-            runFolder,
-            sessionId: '',
+            recorderNames: [...request.recorders],
             startedAt: new Date().toISOString(),
-            timeoutMinutes,
-            toolServers: []
+            timeoutMinutes: request.timeoutMinutes
         });
 
-        try {
-            // Start sandboxed recorder apps when the manifest asks for it, as a manual recording does; a
-            // harness-only session has no recorders, so nothing starts.
-            const isSandboxRequested = manifest?.settings?.recorderSettings?.useSandbox === true && request.isRecording;
-            const sandboxRecorders = isSandboxRequested
-                ? recorders
-                : [];
+        // Hand the request to the runner; it opens the folder once it accepts, and reports the rest as events.
+        const issue = await runner.start({
+            onEvent: (event) => this.addEvent(event),
+            openRunFolder: () => this.openRunFolder(runsFolder),
+            request
+        });
 
-            await G4RecorderSandboxService.startFromOptionsWhenRequired({
-                recorders: sandboxRecorders,
-                sandboxPath: manifest?.sandbox
-            });
+        // A refused run goes back to the form with its reason; nothing was written.
+        if (issue.length > 0) {
+            this._logger.warning(`Autonomous run did not start: ${issue}`);
+            this.setState({ ...this._state, message: issue, phase: 'idle' });
 
-            // Write the run folder, then start the agent.
-            await this.writeRunFolder({ hubUrl, recorders, request, runFolder });
-            this.startAgent({ harness: runHarness, manifest, request, runFolder, timeoutMinutes });
-
-            return '';
-        } catch (error: unknown) {
-            // A run that could not start is finished as failed, with the reason on the page.
-            const message = `The run could not start: ${Utilities.resolveErrorMessage(error)}`;
-
-            this._logger.error(message);
-            await this.finishRun(null, message);
-
-            return message;
+            return issue;
         }
+
+        // An accepted run runs, unless it already ended (a local run that failed while it was prepared).
+        if (this._state.phase === 'starting') {
+            const runningMessage = isHub
+                ? G4BrandingService.getText('The agent is running on the {hub}.')
+                : 'The agent is running.';
+
+            this.setState({ ...this._state, message: runningMessage, phase: 'running' });
+        }
+
+        return '';
     }
 
     /**
-     * Stops the running agent and closes the run.
+     * Stops the running run; it then ends like any other, with its result saved.
      *
-     * @remarks
-     * Ends the agent's whole process tree; the run then closes like any other run, including stopping a
-     * recording the agent left open.
-     *
-     * @returns A promise that resolves once the agent has ended.
+     * @returns A promise that resolves once the runner sent the stop.
      */
     public async stopRun(): Promise<void> {
-        const isAgentRunning = this._state.phase === 'running' && this._process !== undefined;
-
-        if (!isAgentRunning) {
+        // Only a running run can be stopped.
+        if (this._state.phase !== 'running') {
             return;
         }
 
-        // Remember that the user stopped the run, then end the agent.
-        this._isStopRequested = true;
-        this.setState({ ...this._state, message: 'Stopping the agent.', phase: 'stopping' });
-        this._logger.information('Autonomous run: stopping the agent at the user\'s request.');
+        // Tell the page, then ask the runner of the run.
+        const stopMessage = this._state.isHub
+            ? G4BrandingService.getText('Stopping the agent on the {hub}.')
+            : 'Stopping the agent.';
 
-        await this._process?.stop();
+        this.setState({ ...this._state, message: stopMessage, phase: 'stopping' });
+        await this._runner?.stop();
     }
 
     /**
-     * Reports what the agent started with and stops the run when a required tool server is missing.
+     * Applies one contract event: keeps it in the transcript, remembers the run data it carries, and shows it.
      *
-     * @remarks
-     * Runs once per run. The inventory goes into the run state (and so into `run.json`) and becomes the
-     * first console line. When the harness requires tool servers that the agent did not connect, the agent
-     * is stopped before it can try the screen without them, and the run fails with the reason. A harness
-     * that reports no inventory (Codex, Hermes, OpenCode) is only announced; nothing can be checked. Hermes
-     * names its model in its start event, so that line is kept in the announcement.
-     *
-     * @param inventory - What the agent reported, or undefined when its harness reports nothing.
-     * @param readyText - The line the harness's own start event carries; empty when it carries none.
+     * @param event - The event.
      */
-    private addAgentReadyEvent(inventory: AutonomousAgentInventory | undefined, readyText = ''): void {
-        // Report the start only once, even when a harness repeats its first event.
-        if (this._isAgentReady) {
+    private addEvent(event: HarnessRunEvent): void {
+        // Nothing follows the end of a run.
+        if (this._isCompleted) {
             return;
         }
 
-        // Mark the start as reported before any check, so a repeated init cannot stop the agent twice.
-        this._isAgentReady = true;
+        // Keep the event in the transcript, as the contract shapes it.
+        this._eventsStream?.write(`${JSON.stringify(event)}\n`);
 
-        // Read the harness's required servers; none means there is nothing to check.
-        const requiredNames = this._harness?.requiredToolServers ?? [];
-        const isChecked = requiredNames.length > 0;
-
-        // Without an inventory, say what could not be checked and let the agent run.
-        if (!inventory) {
-            const uncheckedText = isChecked
-                ? ` The required tool servers (${requiredNames.join(', ')}) cannot be checked.`
-                : '';
-            const announcementText = readyText.length > 0
-                ? readyText
-                : 'Agent ready.';
-
-            this.addEventEntry('ready', `${announcementText} This harness does not report its tools.${uncheckedText}`);
-            return;
+        // Remember the run id and the first session, which name the run, and the last error, which explains it.
+        if (event.kind === 'run' && event.runId.length > 0) {
+            this.setState({ ...this._state, runId: event.runId });
         }
 
-        // Keep the servers with the run, then show what the agent got.
-        const unconnectedServers = G4AutonomousHarness.getUnconnectedToolServers(requiredNames, inventory);
-        const isMissingServer = unconnectedServers.length > 0;
-        const inventoryText = G4AutonomousHarness.getInventoryText(inventory);
+        const isFirstSession = event.kind === 'session' && this._state.sessionId.length === 0 && event.text.length > 0;
 
-        const entryKind = isMissingServer
-            ? 'error'
-            : 'ready';
-
-        this.setState({ ...this._state, toolServers: inventory.toolServers.map((server) => ({ ...server })) });
-        this.addEventEntry(entryKind, inventoryText);
-
-        // Every required server connected, so the agent keeps running.
-        if (!isMissingServer) {
-            return;
-        }
-
-        // A required server is missing: stop the agent before it works blind, and say how to fix it.
-        const serverTexts = unconnectedServers.map((server) => `"${server.name}" (${server.status})`);
-        const isOneServer = unconnectedServers.length === 1;
-        const subjectText = isOneServer
-            ? `The agent's required tool server ${serverTexts[0]} did not connect`
-            : `The agent's required tool servers ${serverTexts.join(', ')} did not connect`;
-        const remedyText = isOneServer
-            ? G4BrandingService.getText('Start it (for example the {hub} or the recorder), then run again.')
-            : G4BrandingService.getText('Start them (for example the {hub} or the recorder), then run again.');
-
-        // Keep the reason, so getOutcome and getOutcomeMessage report the run as failed with it.
-        this._toolServerFailure = `${subjectText}. ${remedyText}`;
-        this._logger.warning(`Autonomous run: ${this._toolServerFailure}`);
-
-        // Show the stop on the page, then stop the agent; finishRun records the outcome when it exits.
-        this.setState({ ...this._state, message: 'Stopping the agent: a required tool server is missing.', phase: 'stopping' });
-        void this._process?.stop();
-    }
-
-    /**
-     * Adds one agent event to the history and tells the listeners.
-     *
-     * @param event - The agent event.
-     */
-    private addEvent(event: AutonomousAgentEvent): void {
-        // Remember the session and the result; they are not shown as lines.
-        if (event.kind === 'session') {
-            const isFirstSession = this._state.sessionId.length === 0 && event.text.length > 0;
-
-            if (isFirstSession) {
-                this.setState({ ...this._state, sessionId: event.text });
-            }
-
-            // A harness that never reports its tools is announced on its first session, so the console
-            // says the required tool servers are not checked.
-            const isUnreportedStart = !this._isAgentReady && this._harness?.type !== 'claude';
-
-            if (isUnreportedStart) {
-                this.addAgentReadyEvent(undefined);
-            }
-
-            return;
-        }
-
-        // The agent's start is checked against the required tool servers once, then shown as a line.
-        if (event.kind === 'ready') {
-            this.addAgentReadyEvent(event.inventory, event.text);
-            return;
-        }
-
-        if (event.kind === 'result') {
-            this._lastResultEvent = event;
+        if (isFirstSession) {
+            this.setState({ ...this._state, sessionId: event.text });
         }
 
         if (event.kind === 'error') {
             this._lastErrorText = event.text;
         }
 
-        // A result without text has nothing to show.
-        if (event.text.length === 0) {
-            return;
+        // A stopped recording shows at once; the result names its scenario when the run ends.
+        if (event.kind === 'flow') {
+            this.addRecordingScenario(event.text);
         }
 
-        this.addEventEntry(event.kind, event.text);
+        // Show the event as a console line when it is one and has text.
+        const consoleKind = G4AutonomousRunService.convertToConsoleKind(event.kind);
+        const isConsoleLine = consoleKind !== '' && event.text.length > 0;
+
+        if (isConsoleLine) {
+            this.addEventEntry(consoleKind, event.text);
+        }
+
+        // The completed event ends the run with its result.
+        if (event.kind === 'completed') {
+            this._isCompleted = true;
+            this._whenFinished = this.finishRun(event.result ?? G4AutonomousRunService.newMissingResult(event));
+        }
     }
 
     /**
@@ -540,127 +500,68 @@ export class G4AutonomousRunService {
     }
 
     /**
-     * Stops every recording the agent left open, saves what it recorded, and marks those scenarios aborted.
+     * Shows a stopped recording as a scenario while the run runs.
      *
      * @remarks
-     * Runs only after the agent has ended, so the ledger has no other writer. A recording that cannot be
-     * stopped (the Hub lost the session) is marked aborted with the Hub's reason.
+     * The `flow` event carries only a line of text, so the scenario is numbered and described by it; the result
+     * replaces these scenarios with the named ones when the run ends.
      *
-     * @param runFolder - The run folder.
-     * @param hubUrl - The G4 Hub base URL.
+     * @param text - The flow event's text.
      */
-    private async closeOpenRecordings(runFolder: string, hubUrl: string): Promise<void> {
-        // Read the latest ledger; the agent cannot change it any more.
-        const ledgerPath = path.join(runFolder, 'scenarios.json');
-        const ledgerText = await fsPromises.readFile(ledgerPath, 'utf8').catch(() => '');
-        const scenarios = G4AutonomousRunService.convertFromLedgerText(ledgerText);
-        const openScenarios = scenarios.filter((scenario) => {
-            const isOpenScenario = scenario.recording === 'recording' && scenario.sessionId.length > 0;
+    private addRecordingScenario(text: string): void {
+        // Number the recording after the ones shown, then tell the page.
+        const index = this._scenarios.length + 1;
 
-            return isOpenScenario;
-        });
-
-        if (openScenarios.length === 0) {
-            return;
-        }
-
-        // Stop each open recording and keep what it captured, without the actions its recorders exclude; the
-        // exclusions come from the run's recording request, the same source the recorder helper reads.
-        const client = new G4RecordingsClient(hubUrl);
-        const eventFilters = await G4AutonomousRunService.readRecorderEventFilters(runFolder);
-        const isAnyExclusion = eventFilters.some((eventFilter) => {
-            const isExcludingContent = eventFilter.excludeEvents.length > 0 || eventFilter.excludeDomContext;
-
-            return isExcludingContent;
-        });
-
-        for (const scenario of openScenarios) {
-            scenario.recording = 'aborted';
-            scenario.stoppedAt = new Date().toISOString();
-            scenario.error = 'The run ended while this scenario was recording; the extension stopped the recording.';
-
-            try {
-                const automation = await client.stopRecording(scenario.sessionId);
-
-                // Only a flow that a recorder filters needs the job map, so an unfiltered run asks the Hub nothing more.
-                const isFlowFiltered = automation !== undefined && isAnyExclusion;
-
-                if (isFlowFiltered) {
-                    // The job map arrives with the stopped status and tells which jobs each recorder produced; a
-                    // status that cannot be read only skips the filter, so the stopped flow is still saved.
-                    let jobs: RecordingJob[] = [];
-
-                    try {
-                        jobs = (await client.getStatus(scenario.sessionId)).jobs ?? [];
-                    } catch (error: unknown) {
-                        const reason = Utilities.resolveErrorMessage(error);
-
-                        this._logger.warning(`Autonomous run: the excluded events were not applied to scenario "${scenario.name}": ${reason}`);
-                    }
-
-                    const filterOptions = { automation, jobs, recorders: eventFilters };
-
-                    G4RecordedEventsFilter.removeExcludedRules(filterOptions);
-                    G4RecordedEventsFilter.removeDomContext(filterOptions);
-                }
-
-                if (automation !== undefined) {
-                    // Save the flow where the helper would have saved it.
-                    const flowFolder = path.join(runFolder, scenario.folder);
-                    await fsPromises.mkdir(flowFolder, { recursive: true });
-                    await fsPromises.writeFile(path.join(flowFolder, 'flow.json'), `${JSON.stringify(automation, null, 2)}\n`, 'utf8');
-                    scenario.flowPath = `${scenario.folder}/flow.json`;
-                }
-            } catch (error: unknown) {
-                scenario.error = `The run ended while this scenario was recording, and the recording could not be stopped: ${Utilities.resolveErrorMessage(error)}`;
-            }
-
-            this._logger.warning(`Autonomous run: closed the open recording of scenario "${scenario.name}".`);
-        }
-
-        // Write the ledger back in the helper's shape.
-        await G4AutonomousRunService.writeJsonFile(ledgerPath, { scenarios, version: 1 });
-        this.updateScenarios(scenarios);
+        this._scenarios = [...this._scenarios, {
+            flowPath: '',
+            folder: '',
+            index,
+            name: `Recording ${index}`,
+            note: text,
+            recorder: '',
+            recording: 'stopped',
+            recordingId: '',
+            result: 'pending',
+            ruleCount: 0
+        }];
+        this.sendChange({ kind: 'scenarios', scenarios: [...this._scenarios] });
     }
 
     /**
-     * Closes the run: stops its timers, closes open recordings, writes the final files, and reports the outcome.
+     * Writes a value as indented JSON with a closing line break.
      *
-     * @param exitCode - The agent's exit code, or null when it was killed or never started.
-     * @param startFailure - Why the run could not start; empty when the agent ran.
+     * @param value - The value.
+     * @returns The JSON text.
      */
-    private async finishRun(exitCode: number | null, startFailure = ''): Promise<void> {
-        // Stop following the agent.
-        clearInterval(this._ledgerTimer);
-        clearTimeout(this._timeoutTimer);
-        this._ledgerTimer = undefined;
-        this._timeoutTimer = undefined;
-        this._process = undefined;
+    private static convertToJsonText(value: unknown): string {
+        return `${JSON.stringify(value, null, 2)}\n`;
+    }
 
-        // Resolve where the run lives and which Hub holds its recordings.
-        const runFolder = this._state.runFolder;
-        const hubUrl = Utilities.getG4Endpoint() || DEFAULT_HUB_URL;
+    /**
+     * Closes the run: closes the transcript, writes the result into the run folder, and reports the outcome.
+     *
+     * @param result - The run result the completed event carried.
+     */
+    private async finishRun(result: HarnessRunResult): Promise<void> {
+        // Close the transcript.
+        const eventsStream = this._eventsStream;
 
-        // Close recordings the agent left open, then read the final ledger; a harness-only session has neither.
-        const isRecordingFinished = startFailure.length === 0 && this._state.isRecording;
+        this._eventsStream = undefined;
 
-        if (isRecordingFinished) {
-            await this.closeOpenRecordings(runFolder, hubUrl).catch((error: unknown) => {
-                this._logger.error(`Autonomous run: could not close open recordings: ${Utilities.resolveErrorMessage(error)}`);
-            });
-            await this.readLedger();
+        if (eventsStream) {
+            await new Promise((resolve) => eventsStream.end(resolve));
         }
 
-        // Keep the final answer next to the flows; Codex writes this file itself.
-        const finalText = this._lastResultEvent?.fullText ?? '';
-
-        if (finalText.length > 0) {
-            await fsPromises.writeFile(path.join(runFolder, FINAL_MESSAGE_FILE_NAME), `${finalText}\n`, 'utf8').catch(() => undefined);
-        }
-
-        // Decide the outcome and explain it.
-        const outcome = this.getOutcome(exitCode, startFailure);
-        const message = this.getOutcomeMessage(outcome, exitCode, startFailure);
+        // Explain the outcome, counting the flows the result kept.
+        const outcome = result.status;
+        const failureReason = result.errors.at(-1) ?? this._lastErrorText;
+        const message = G4AutonomousRunService.getOutcomeMessage({
+            isRecording: this._state.isRecording,
+            outcome,
+            reason: failureReason,
+            savedCount: result.flows.filter((flowEntry) => flowEntry.flow !== null).length,
+            totalCount: result.flows.length
+        });
         const finishedState: AutonomousRunState = {
             ...this._state,
             finishedAt: new Date().toISOString(),
@@ -669,197 +570,63 @@ export class G4AutonomousRunService {
             phase: 'finished'
         };
 
-        // Write the run summary, then tell the page.
-        await G4AutonomousRunService.writeJsonFile(path.join(runFolder, 'run.json'), {
-            ...finishedState,
-            exitCode,
-            scenarios: G4AutonomousRunService.getScenarioTotals(this._scenarios)
-        }).catch(() => undefined);
+        // Save the result, the only copy of a Hub run's flows, then show its scenarios and tell the page.
+        await this.writeRunResult(finishedState, result).catch((error: unknown) => {
+            this._logger.error(`Autonomous run: saving the run result failed: ${Utilities.resolveErrorMessage(error)}`);
+        });
 
         this._logger.information(`Autonomous run finished (${outcome}): ${message}`);
         this.setState(finishedState);
     }
 
     /**
-     * Explains why the agent failed, from the most to the least specific source.
-     *
-     * @param exitCode - The agent's exit code, or null.
-     * @returns The agent's own error, its last error event, its last standard error line, or the exit code.
-     */
-    private getFailureReason(exitCode: number | null): string {
-        // The harness's own failed result says the most.
-        const resultEvent = this._lastResultEvent;
-        const isResultError = resultEvent?.isError === true && resultEvent.text.length > 0;
-
-        if (isResultError) {
-            return resultEvent.text;
-        }
-
-        // Then the last error the agent reported, then the last line it wrote to standard error.
-        if (this._lastErrorText.length > 0) {
-            return this._lastErrorText;
-        }
-
-        const lastStderrLine = this._stderrTail.at(-1) ?? '';
-
-        if (lastStderrLine.length > 0) {
-            return lastStderrLine;
-        }
-
-        // Without any message, the exit code is all there is.
-        const exitCodeText = exitCode === null
-            ? 'none'
-            : `${exitCode}`;
-
-        return `the agent exited with code ${exitCodeText}`;
-    }
-
-    /**
-     * Decides how the run ended.
-     *
-     * @param exitCode - The agent's exit code, or null.
-     * @param startFailure - Why the run could not start; empty when the agent ran.
-     * @returns The outcome.
-     */
-    private getOutcome(exitCode: number | null, startFailure: string): AutonomousRunOutcome {
-        // A run that could not start, or lacked a required tool server, failed whatever the agent's exit code.
-        const isFailedEarly = startFailure.length > 0 || this._toolServerFailure.length > 0;
-
-        if (isFailedEarly) {
-            return 'failed';
-        }
-
-        if (this._isTimedOut) {
-            return 'timedOut';
-        }
-
-        if (this._isStopRequested) {
-            return 'stopped';
-        }
-
-        const isCompleted = exitCode === 0 && this._lastResultEvent?.isError !== true;
-
-        return isCompleted
-            ? 'completed'
-            : 'failed';
-    }
-
-    /**
-     * Explains the outcome in one sentence for the page and the log.
-     *
-     * @param outcome - The outcome.
-     * @param exitCode - The agent's exit code, or null.
-     * @param startFailure - Why the run could not start; empty when the agent ran.
-     * @returns The explanation.
-     */
-    private getOutcomeMessage(outcome: AutonomousRunOutcome, exitCode: number | null, startFailure: string): string {
-        // A recording run counts its saved flows; a harness-only session saves none, so it says nothing about flows.
-        const totals = G4AutonomousRunService.getScenarioTotals(this._scenarios);
-        const totalsText = this._state.isRecording
-            ? `: ${totals.saved} of ${totals.total} scenario flows saved`
-            : '';
-        const runText = this._state.isRecording
-            ? 'run'
-            : 'session';
-
-        switch (outcome) {
-            case 'completed':
-                return `The agent finished${totalsText}.`;
-
-            case 'stopped':
-                return `The ${runText} was stopped${totalsText}.`;
-
-            case 'timedOut':
-                return `The ${runText} reached its time limit and was stopped${totalsText}.`;
-
-            default: {
-                if (startFailure.length > 0) {
-                    return startFailure;
-                }
-
-                // A missing required tool server explains the failure better than the agent's exit code.
-                if (this._toolServerFailure.length > 0) {
-                    return this._toolServerFailure;
-                }
-
-                return `The ${runText} failed (${this.getFailureReason(exitCode)})${totalsText}.`;
-            }
-        }
-    }
-
-    /**
-     * Counts the scenarios by how they ended.
+     * Counts the actions of a flow: the rules of every job of every stage.
      *
      * @remarks
-     * Compute-only.
+     * Compute-only. A flow of another shape counts as no actions instead of failing the run's files.
      *
-     * @param scenarios - The ledger scenarios.
-     * @returns The totals.
+     * @param flow - The flow; null for an empty recording.
+     * @returns The number of rules.
      */
-    private static getScenarioTotals(scenarios: AutonomousScenario[]): AutonomousScenarioTotals {
-        return {
-            failed: scenarios.filter((scenario) => scenario.result === 'failed').length,
-            passed: scenarios.filter((scenario) => scenario.result === 'passed').length,
-            saved: scenarios.filter((scenario) => scenario.flowPath.length > 0).length,
-            total: scenarios.length
-        };
+    private static getRuleCount(flow: unknown): number {
+        // Read the list a field holds; any other value is an empty list.
+        const getList = (value: unknown): any[] => (Array.isArray(value) ? value : []);
+
+        // Walk the stages and their jobs, then add up the rules of every job.
+        const stages = getList((flow as any)?.stages);
+        const jobs = stages.flatMap((stage) => getList(stage?.jobs));
+
+        return jobs.reduce((count: number, job) => count + getList(job?.rules).length, 0);
     }
 
     /**
-     * Explains why a run cannot start, or returns an empty string when it can.
+     * Turns a scenario name or a recording id into a folder name part, the way the recorder helper does.
      *
-     * @param options - The chosen harness, the picked recorders, and the request.
-     * @returns The reason, or an empty string.
+     * @remarks
+     * Compute-only. Lower-case letters and digits are kept, every other run of characters becomes one hyphen, edge
+     * hyphens are dropped, and the part is cut to {@link SCENARIO_SLUG_LIMIT} characters; nothing is left to climb
+     * out of the run folder. The helper names its folders the same way, so a local run's flows land where the helper
+     * saved them.
+     *
+     * @param name - The scenario name or the recording id.
+     * @returns The folder name part.
      */
-    private getStartIssue(options: StartIssueOptions): string {
-        const { harness, recorders, request } = options;
+    private static getScenarioSlug(name: string): string {
+        // Drops one hyphen at each end; runs of hyphens were already folded into one.
+        const trimHyphens = (text: string): string => {
+            const startIndex = text.startsWith('-') ? 1 : 0;
+            const endIndex = text.endsWith('-') ? text.length - 1 : text.length;
 
-        // One run at a time, and never next to a manual recording: both would hold the same recorders.
-        if (this.isRunning) {
-            return 'An autonomous run is already running.';
-        }
+            return text.slice(startIndex, Math.max(startIndex, endIndex));
+        };
 
-        if (this._recordingService.isRecording) {
-            return 'A manual recording is running. Stop it before starting an autonomous run.';
-        }
+        // Fold, trim, cut, and trim again, as the helper does.
+        const foldedText = trimHyphens(name.toLowerCase().replaceAll(UNSAFE_SLUG_PATTERN, '-'));
+        const slug = trimHyphens(foldedText.slice(0, SCENARIO_SLUG_LIMIT));
 
-        // The harness, model, and effort must be ones the manifest offers.
-        if (!harness) {
-            return G4BrandingService.getText(`The harness "${request.harnessName}" is not configured in the {product} settings.`);
-        }
-
-        const isModelUnknown = harness.models.length > 0 && !harness.models.includes(request.model);
-        const isEffortUnknown = harness.efforts.length > 0 && !harness.efforts.includes(request.effort);
-
-        if (isModelUnknown) {
-            return `The model "${request.model}" is not offered by the harness "${harness.name}".`;
-        }
-
-        if (isEffortUnknown) {
-            return `The effort "${request.effort}" is not offered by the harness "${harness.name}".`;
-        }
-
-        // A recording run needs recorders; every run needs a prompt and a workspace for its run folder.
-        if (request.isRecording && recorders.length === 0) {
-            return G4BrandingService.getText('Pick at least one recorder that is configured in the {product} settings.');
-        }
-
-        if (request.prompt.trim().length === 0) {
-            return 'Describe what the agent should explore and record.';
-        }
-
-        if (request.workspaceFolder.length === 0) {
-            return G4BrandingService.getText('Open a {product} project folder before starting an autonomous run.');
-        }
-
-        // A time limit is a number of minutes, at least 0, where 0 means no limit.
-        const isTimeoutValid = Number.isFinite(request.timeoutMinutes) && request.timeoutMinutes >= 0;
-
-        if (!isTimeoutValid) {
-            return 'The time limit must be a number of minutes, or empty for no limit.';
-        }
-
-        return '';
+        return slug.length > 0
+            ? slug
+            : DEFAULT_SCENARIO_SLUG;
     }
 
     /**
@@ -872,6 +639,9 @@ export class G4AutonomousRunService {
             effort: '',
             finishedAt: '',
             harnessName: '',
+            harnessType: '',
+            hubUrl: '',
+            isHub: false,
             isRecording: true,
             isSandbox: false,
             message: '',
@@ -880,96 +650,64 @@ export class G4AutonomousRunService {
             phase: 'idle',
             recorderNames: [],
             runFolder: '',
+            runId: '',
             sessionId: '',
             startedAt: '',
-            timeoutMinutes: 0,
-            toolServers: []
+            timeoutMinutes: 0
         };
     }
 
     /**
-     * Reads the scenario ledger and tells the listeners when it changed.
+     * Creates the result of a completed event that carried none, so the run still ends.
+     *
+     * @param event - The completed event.
+     * @returns A failed result with no flows.
      */
-    private async readLedger(): Promise<void> {
-        // Read the ledger; a file that is being replaced reads as empty and is tried again next time.
-        const ledgerPath = path.join(this._state.runFolder, 'scenarios.json');
-        const ledgerText = await fsPromises.readFile(ledgerPath, 'utf8').catch(() => '');
-
-        // An unchanged or unreadable ledger keeps the scenarios the page already shows.
-        const isLedgerUnchanged = ledgerText.length === 0 || ledgerText === this._ledgerText;
-
-        if (isLedgerUnchanged) {
-            return;
-        }
-
-        this._ledgerText = ledgerText;
-        this.updateScenarios(G4AutonomousRunService.convertFromLedgerText(ledgerText));
+    private static newMissingResult(event: HarnessRunEvent): HarnessRunResult {
+        return {
+            durationMilliseconds: 0,
+            errors: ['the run ended without a result'],
+            exitCode: null,
+            finalMessage: '',
+            flows: [],
+            harness: '',
+            runId: event.runId,
+            status: 'failed'
+        };
     }
 
     /**
-     * Reads the recorders' excluded events from the run's recording request.
+     * Creates the run folder once the runner accepted the run, writes the first run summary, and opens the
+     * transcript.
      *
-     * @remarks
-     * Reads the run folder only and changes no state. The request file is the run's single source for the
-     * exclusions, shared with the recorder helper, so the extension filters a flow it saves itself exactly as the
-     * helper does. A missing or unreadable file excludes nothing, so a closing run never loses a flow over its
-     * filters.
-     *
-     * @param runFolder - The run folder.
-     * @returns The recorders with their exclusions; empty when the file has none.
+     * @param runsFolder - The absolute runs folder.
+     * @returns The absolute run folder.
      */
-    private static async readRecorderEventFilters(runFolder: string): Promise<RecorderEventFilter[]> {
-        // Read the request the run folder was prepared with; a missing file yields no filters.
-        const requestPath = path.join(runFolder, 'recording-request.json');
-        const requestText = await fsPromises.readFile(requestPath, 'utf8').catch(() => '');
-        let requestFile: any;
+    private async openRunFolder(runsFolder: string): Promise<string> {
+        // Create the folder and keep it with the run.
+        const runFolder = await G4AutonomousRunService.newRunFolder(runsFolder);
 
-        try {
-            requestFile = JSON.parse(requestText.replace(BYTE_ORDER_MARK_PATTERN, ''));
-        } catch {
-            return [];
-        }
+        this.setState({ ...this._state, runFolder });
 
-        // Keep only entries with a text endpoint, normalizing their exclusions like the manifest's.
-        const entries: any[] = Array.isArray(requestFile?.recorderEventFilters)
-            ? requestFile.recorderEventFilters
-            : [];
-        const filters: RecorderEventFilter[] = [];
+        // Write the first summary, then open the transcript the events go to.
+        await fsPromises.writeFile(path.join(runFolder, 'run.json'), G4AutonomousRunService.convertToJsonText(this._state), 'utf8');
+        this._eventsStream = fs.createWriteStream(path.join(runFolder, 'events.jsonl'), { encoding: 'utf8' });
 
-        for (const entry of entries) {
-            const baseUrl = entry?.baseUrl;
-
-            if (typeof baseUrl !== 'string') {
-                continue;
-            }
-
-            // A request written before the DOM context setting existed leaves the context out, like a manifest
-            // without the setting does.
-            filters.push({
-                baseUrl,
-                excludeDomContext: entry.excludeDomContext !== false,
-                excludeEvents: G4RecordedEventsFilter.convertToEventExclusions(entry.excludeEvents)
-            });
-        }
-
-        return filters;
+        return runFolder;
     }
 
     /**
-     * Clears what the previous run left behind.
+     * Clears what the previous run left behind and takes the runner of the new run.
+     *
+     * @param runner - The runner of the new run.
      */
-    private resetRun(): void {
+    private resetRun(runner: HarnessRunner): void {
         this._events = [];
-        this._harness = undefined;
-        this._isAgentReady = false;
-        this._isStopRequested = false;
-        this._isTimedOut = false;
+        this._eventsStream = undefined;
+        this._isCompleted = false;
         this._lastErrorText = '';
-        this._lastResultEvent = undefined;
-        this._ledgerText = '';
+        this._runner = runner;
         this._scenarios = [];
-        this._stderrTail = [];
-        this._toolServerFailure = '';
 
         this.sendChange({ kind: 'scenarios', scenarios: [] });
     }
@@ -1000,194 +738,33 @@ export class G4AutonomousRunService {
     }
 
     /**
-     * Starts the harness with the brief and follows it until it ends.
+     * Writes the shared files of a finished run into its folder and shows its scenarios.
      *
      * @remarks
-     * Output lines go to `events.jsonl` unchanged and become page events; standard error goes to
-     * `stderr.log`. The ledger is read every second, and the time limit is armed when the run has
-     * one. When the process ends, {@link finishRun} closes the run.
+     * Every path comes from {@link getRunFiles}, whose folder names cannot climb out of the run folder. Files are
+     * written flows first and run.json last, so a complete run.json means a complete folder.
      *
-     * @param options - The harness, the manifest, the request, the run folder, and the time limit.
+     * @param state - The finished run state.
+     * @param result - The run result.
      */
-    private startAgent(options: StartAgentOptions): void {
-        const { harness, manifest, request, runFolder, timeoutMinutes } = options;
+    private async writeRunResult(state: AutonomousRunState, result: HarnessRunResult): Promise<void> {
+        const runFiles = G4AutonomousRunService.getRunFiles({ result, state });
 
-        // Build the command line and the environment; the authentication travels only in the environment.
-        const argumentsList = G4AutonomousHarness.getArguments({
-            effort: request.effort,
-            extraArguments: harness.arguments,
-            model: request.model,
-            runFolder,
-            type: harness.type
-        });
-        const authentication = manifest?.authentication ?? { token: '' };
-        const environment: NodeJS.ProcessEnv = {
-            ...process.env,
-            [AUTHENTICATION_VARIABLE]: JSON.stringify(authentication),
-            G4_AUTONOMOUS_RUN_FOLDER: runFolder
-        };
-
-        // Refuse an argument a launcher cannot pass on before any file is opened.
-        G4AutonomousProcess.getInvocation(harness.executable, argumentsList);
-
-        // Keep the raw output and the error output next to the flows.
-        const eventsStream = fs.createWriteStream(path.join(runFolder, 'events.jsonl'), { encoding: 'utf8' });
-        const stderrStream = fs.createWriteStream(path.join(runFolder, 'stderr.log'), { encoding: 'utf8' });
-        const agentProcess = new G4AutonomousProcess();
-
-        // Flushes both output files, then closes the run with the agent's exit code.
-        const onAgentExited = async (exitCode: number | null): Promise<void> => {
-            await Promise.all([
-                new Promise((resolve) => eventsStream.end(resolve)),
-                new Promise((resolve) => stderrStream.end(resolve))
-            ]);
-            await this.finishRun(exitCode);
-        };
-
-        this._harness = harness;
-        this._process = agentProcess;
-
-        agentProcess.start({
-            argumentsList,
-            environment,
-            executable: harness.executable,
-            inputText: fs.readFileSync(path.join(runFolder, 'brief.md'), 'utf8'),
-            onError: (message) => {
-                this._lastErrorText = message;
-                this._logger.error(`Autonomous run: ${message}`);
-            },
-            onErrorLine: (line) => {
-                // Keep every error line on disk and the last few in memory to explain a failure.
-                stderrStream.write(`${line}\n`);
-                this._stderrTail.push(line);
-                this._stderrTail.splice(0, Math.max(0, this._stderrTail.length - STDERR_TAIL_LIMIT));
-            },
-            onOutputLine: (line) => {
-                // Keep the raw line on disk, then turn it into page events.
-                eventsStream.write(`${line}\n`);
-                G4AutonomousHarness.convertFromOutputLine(harness.type, line).forEach((event) => this.addEvent(event));
-            },
-            workingDirectory: runFolder
-        });
-
-        // Log where and how the agent runs, without the prompt, then show the page that it runs.
-        const placeText = harness.isSandbox
-            ? 'sandbox'
-            : 'this machine';
-        const modelText = request.model || '(default)';
-        const effortText = request.effort || '(default)';
-
-        this._logger.information(
-            `Autonomous run started with ${harness.name} (${placeText}), model ${modelText}, effort ${effortText}, in ${runFolder}.`);
-        this.setState({ ...this._state, message: 'The agent is running.', phase: 'running' });
-
-        // Follow the ledger while the agent runs; a harness-only session writes none.
-        if (request.isRecording) {
-            this._ledgerTimer = setInterval(() => {
-                void this.readLedger();
-            }, LEDGER_POLL_MILLISECONDS);
-        }
-
-        // Arm the time limit only when the run has one, so a run without a limit goes on until it ends.
-        if (timeoutMinutes > 0) {
-            this.startTimeoutTimer(agentProcess, timeoutMinutes);
-        }
-
-        // Close the run when the agent ends, after its output streams are flushed.
-        void agentProcess.exited.then(onAgentExited);
-    }
-
-    /**
-     * Arms the run's time limit: when it is reached, the run is marked as timed out and the agent is stopped.
-     *
-     * @param agentProcess - The running agent.
-     * @param timeoutMinutes - The limit, in minutes; capped by the settings so the timer cannot overflow.
-     */
-    private startTimeoutTimer(agentProcess: G4AutonomousProcess, timeoutMinutes: number): void {
-        this._timeoutTimer = setTimeout(() => {
-            this._isTimedOut = true;
-            this._logger.warning(`Autonomous run: the ${timeoutMinutes}-minute time limit was reached; stopping the agent.`);
-            void agentProcess.stop();
-        }, timeoutMinutes * MILLISECONDS_PER_MINUTE);
-    }
-
-    /**
-     * Replaces the scenarios and tells the listeners.
-     *
-     * @param scenarios - The scenarios; a detached copy is stored, so the caller's list can change freely.
-     */
-    private updateScenarios(scenarios: AutonomousScenario[]): void {
-        this._scenarios = structuredClone(scenarios);
+        // Show the result's scenarios, which replace the stopped recordings shown while the run ran.
+        this._scenarios = structuredClone(runFiles.scenarios);
         this.sendChange({ kind: 'scenarios', scenarios: [...this._scenarios] });
-    }
 
-    /**
-     * Writes a value as indented JSON, through a temporary file so a reader never sees half of it.
-     *
-     * @param filePath - The target file.
-     * @param value - The value.
-     */
-    private static async writeJsonFile(filePath: string, value: unknown): Promise<void> {
-        const temporaryPath = `${filePath}.tmp`;
-
-        await fsPromises.writeFile(temporaryPath, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
-        await fsPromises.rename(temporaryPath, filePath);
-    }
-
-    /**
-     * Writes the files the agent starts from: the recording request, the helper, an empty ledger, the brief,
-     * and a first run summary. A harness-only session gets only the brief and the run summary.
-     *
-     * @remarks
-     * The recording request holds the picked recorders in the shape the Hub reads (scripts left out, as for
-     * a manual recording) and excludes this VS Code instance from recording. Next to the Hub request it keeps
-     * each recorder's excluded events and DOM context setting (`recorderEventFilters`), which the helper and the
-     * extension apply to the saved flows and which are never sent to the Hub. It never holds the authentication.
-     *
-     * @param options - The Hub URL, the picked recorders, the request, and the run folder.
-     */
-    private async writeRunFolder(options: WriteRunFolderOptions): Promise<void> {
-        const { hubUrl, recorders, request, runFolder } = options;
-
-        // Write the brief for the agent's mode; a harness-only session needs nothing else to start.
-        const brief = G4AutonomousBrief.getBriefText({
-            isRecording: request.isRecording,
-            prompt: request.prompt,
-            recorderNames: recorders.map((recorder) => `${G4AutonomousSettings.getRecorderName(recorder)} at ${recorder.baseUrl}`),
-            runFolder
-        });
-
-        if (!request.isRecording) {
-            await fsPromises.writeFile(path.join(runFolder, 'brief.md'), `${brief}\n`, 'utf8');
-            await G4AutonomousRunService.writeJsonFile(path.join(runFolder, 'run.json'), { ...this._state });
+        // A run that never opened a folder has nothing to write.
+        if (state.runFolder.length === 0) {
             return;
         }
 
-        // Exclude this VS Code instance, so clicks on it never enter a flow.
-        const selfProcessIds = await G4RecorderSelfIdentityService.getSelfProcessIds();
-        const recordingRequest = {
-            hubUrl,
-            request: {
-                excludedProcessIds: Array.from(selfProcessIds),
-                excludedWindowTitles: [DEVELOPMENT_HOST_TITLE],
-                // Use the manual start's conversion, so the helper posts the same body the extension would send.
-                recorders: recorders.map((recorder) => G4RecordingService.convertToRecorderSettings(recorder))
-            },
-            recorderEventFilters: recorders.map((recorder) => ({
-                baseUrl: recorder.baseUrl,
-                excludeDomContext: recorder.excludeDomContext,
-                excludeEvents: recorder.excludeEvents
-            }))
-        };
+        for (const runFile of runFiles.files) {
+            const filePath = path.join(state.runFolder, runFile.relativePath);
 
-        // Write the files the helper and the agent read.
-        const helperSource = Utilities.getResourcePath(`resources.autonomous/${RECORDER_HELPER_FILE_NAME}`);
-
-        await G4AutonomousRunService.writeJsonFile(path.join(runFolder, 'recording-request.json'), recordingRequest);
-        await fsPromises.copyFile(helperSource, path.join(runFolder, RECORDER_HELPER_FILE_NAME));
-        await G4AutonomousRunService.writeJsonFile(path.join(runFolder, 'scenarios.json'), { scenarios: [], version: 1 });
-        await fsPromises.writeFile(path.join(runFolder, 'brief.md'), `${brief}\n`, 'utf8');
-        await G4AutonomousRunService.writeJsonFile(path.join(runFolder, 'run.json'), { ...this._state });
+            await fsPromises.mkdir(path.dirname(filePath), { recursive: true });
+            await fsPromises.writeFile(filePath, runFile.text, 'utf8');
+        }
     }
 }
 
@@ -1195,10 +772,10 @@ export class G4AutonomousRunService {
 // each group a declaration is followed by the contracts it depends on, otherwise the order is A-Z.
 
 /**
- * A run change that carries one new agent event.
+ * A run change that carries one new console line.
  */
 export interface AutonomousRunEventChange {
-    /** The new event. */
+    /** The new line. */
     entry: AutonomousRunEventEntry;
 
     /** Tells the change apart from the other kinds. */
@@ -1206,13 +783,35 @@ export interface AutonomousRunEventChange {
 }
 
 /**
- * A run change that carries the scenarios of the ledger after it changed.
+ * The shared files and the scenarios of a finished run.
+ */
+export interface AutonomousRunFiles {
+    /** The files to write, flows first and run.json last. */
+    files: AutonomousRunFile[];
+
+    /** The scenarios, one per flow of the result. */
+    scenarios: AutonomousScenario[];
+}
+
+/**
+ * One shared file a finished run writes.
+ */
+export interface AutonomousRunFile {
+    /** The path relative to the run folder, with forward slashes. */
+    relativePath: string;
+
+    /** The file text. */
+    text: string;
+}
+
+/**
+ * A run change that carries the scenarios after they changed.
  */
 export interface AutonomousRunScenariosChange {
     /** Tells the change apart from the other kinds. */
     kind: 'scenarios';
 
-    /** Every scenario of the ledger, in ledger order. */
+    /** Every scenario, in order. */
     scenarios: AutonomousScenario[];
 }
 
@@ -1220,21 +819,24 @@ export interface AutonomousRunScenariosChange {
  * Constructor options of the run service.
  */
 export interface AutonomousRunServiceOptions {
+    /** The runner that asks the G4 Hub to run the harness. */
+    hubRunner: HarnessRunner;
+
+    /** The runner that starts the harness on this machine. */
+    localRunner: HarnessRunner;
+
     /** Logger for the run lifecycle. */
     logger: Logger;
-
-    /** The shared recording service. */
-    recordingService: G4RecordingService;
 }
 
 /**
  * Everything the run page needs to show the current or last run.
  */
 export interface AutonomousRunSnapshot {
-    /** The latest agent events, oldest first. */
+    /** The latest console lines, oldest first. */
     events: AutonomousRunEventEntry[];
 
-    /** The scenarios of the run's ledger. */
+    /** The scenarios of the run. */
     scenarios: AutonomousScenario[];
 
     /** The run state. */
@@ -1242,10 +844,10 @@ export interface AutonomousRunSnapshot {
 }
 
 /**
- * One agent event as kept for the page.
+ * One console line as kept for the page.
  */
 export interface AutonomousRunEventEntry {
-    /** What the event reports. */
+    /** What the line reports. */
     kind: AutonomousAgentEventKind;
 
     /** One line of text. */
@@ -1256,44 +858,59 @@ export interface AutonomousRunEventEntry {
 }
 
 /**
- * One scenario of the run ledger, as written by the recorder helper.
+ * One scenario as the page and scenarios.json show it: a stopped recording while the run runs, a flow of the result
+ * once it ended.
  */
 export interface AutonomousScenario {
-    /** Why recording failed or was aborted; empty otherwise. */
-    error: string;
-
     /** The saved flow, relative to the run folder; empty when none was saved. */
     flowPath: string;
 
-    /** The scenario folder, relative to the run folder. */
+    /** The scenario folder, relative to the run folder; empty while the run runs. */
     folder: string;
 
     /** The scenario number, from 1. */
     index: number;
 
-    /** The scenario name the agent gave it. */
+    /** The scenario name, or the recording it was made from when the runner does not name scenarios. */
     name: string;
 
-    /** The agent's note on the result. */
+    /** The agent's note on the scenario, or the stopped recording's line while the run runs. */
     note: string;
 
-    /** The recording state: planned, recording, saved, empty, failed, or aborted. */
+    /** The recorder the recording ran on; empty when the runner does not know it. */
+    recorder: string;
+
+    /** The recording state: stopped (while the run runs), saved, or empty. */
     recording: string;
+
+    /** The recording id; empty while the run runs. */
+    recordingId: string;
 
     /** The agent's verdict: pending, passed, failed, or skipped. */
     result: string;
 
     /** The number of actions in the saved flow. */
     ruleCount: number;
+}
 
-    /** The Hub session of the latest recording; empty before the first start. */
-    sessionId: string;
+/**
+ * What the run page starts a run with: the contract request, the runner, and the page's names for the run.
+ */
+export interface AutonomousRunStart {
+    /** The harness name of the settings, shown on the page. */
+    harnessName: string;
 
-    /** When the latest recording started, as an ISO time. */
-    startedAt: string;
+    /** The Hub base URL a Hub run is sent to, shown on the page; ignored for a run on this machine. */
+    hubUrl: string;
 
-    /** When the latest recording stopped, as an ISO time. */
-    stoppedAt: string;
+    /** Whether the Hub runs the run; false runs it on this machine. */
+    isHub: boolean;
+
+    /** The run request, the same for both runners. */
+    request: HarnessRunRequest;
+
+    /** The absolute runs folder the run folder is created in; empty when no workspace is open. */
+    runsFolder: string;
 }
 
 /**
@@ -1311,29 +928,38 @@ export interface AutonomousRunStateChange {
  * The state of the current or last run.
  */
 export interface AutonomousRunState {
-    /** The reasoning effort the run uses. */
+    /** The reasoning effort the run uses; empty for the tool's own. */
     effort: string;
 
     /** When the run ended, as an ISO time; empty while it runs. */
     finishedAt: string;
 
-    /** The harness name. */
+    /** The harness name of the settings the run was started with. */
     harnessName: string;
 
-    /** Whether the run records scenarios; false for a harness-only session. */
+    /** The harness type; empty before the first run. */
+    harnessType: string;
+
+    /** The Hub base URL of a Hub run; empty for a run on this machine. */
+    hubUrl: string;
+
+    /** Whether the Hub runs this run. */
+    isHub: boolean;
+
+    /** Whether the run records scenarios; false for a session that records nothing. */
     isRecording: boolean;
 
-    /** Whether the harness runs inside a sandbox partition. */
+    /** Whether the harness runs inside a sandbox partition on this machine. */
     isSandbox: boolean;
 
     /** One sentence about the current step or the outcome. */
     message: string;
 
-    /** The model the run uses. */
+    /** The model the run uses; empty for the tool's own. */
     model: string;
 
     /** How the run ended; empty until it does. */
-    outcome: AutonomousRunOutcome | '';
+    outcome: HarnessRunStatus | '';
 
     /** Where the run is in its lifecycle. */
     phase: AutonomousRunPhase;
@@ -1341,8 +967,11 @@ export interface AutonomousRunState {
     /** The names of the recorders the agent records with. */
     recorderNames: string[];
 
-    /** The absolute run folder. */
+    /** The absolute run folder; empty until the runner accepted the run. */
     runFolder: string;
+
+    /** The run id the runner gave the run; empty until its run event. */
+    runId: string;
 
     /** The agent's session id, once the harness reports it. */
     sessionId: string;
@@ -1352,113 +981,44 @@ export interface AutonomousRunState {
 
     /** The run's time limit, in minutes; 0 means no limit. */
     timeoutMinutes: number;
-
-    /** The agent's tool servers and their states, once a harness reports them; empty otherwise. */
-    toolServers: AutonomousToolServer[];
 }
 
 /**
- * Scenario counts written to the run summary.
+ * The inputs of {@link G4AutonomousRunService.getOutcomeMessage}.
  */
-interface AutonomousScenarioTotals {
-    /** Scenarios the agent reported as failed. */
-    failed: number;
-
-    /** Scenarios the agent reported as passed. */
-    passed: number;
-
-    /** Scenarios with a saved flow. */
-    saved: number;
-
-    /** All scenarios. */
-    total: number;
-}
-
-/**
- * Inputs of {@link G4AutonomousRunService.startAgent}.
- */
-interface StartAgentOptions {
-    /** The harness to start. */
-    harness: AutonomousHarness;
-
-    /** The manifest snapshot, read for the authentication. */
-    manifest: any;
-
-    /** What the user picked. */
-    request: AutonomousRunRequest;
-
-    /** The absolute run folder. */
-    runFolder: string;
-
-    /** The time limit, in minutes; 0 means no limit. */
-    timeoutMinutes: number;
-}
-
-/**
- * Inputs of {@link G4AutonomousRunService.getStartIssue}.
- */
-interface StartIssueOptions {
-    /** The harness the user picked; undefined when the settings do not offer it. */
-    harness: AutonomousHarness | undefined;
-
-    /** The picked recorders that the manifest configures. */
-    recorders: RecorderOptions[];
-
-    /** What the user picked. */
-    request: AutonomousRunRequest;
-}
-
-/**
- * Inputs of {@link G4AutonomousRunService.writeRunFolder}.
- */
-interface WriteRunFolderOptions {
-    /** The G4 Hub base URL the helper calls. */
-    hubUrl: string;
-
-    /** The picked recorders. */
-    recorders: RecorderOptions[];
-
-    /** What the user picked. */
-    request: AutonomousRunRequest;
-
-    /** The absolute run folder. */
-    runFolder: string;
-}
-
-/**
- * What the user picked on the run page.
- */
-export interface AutonomousRunRequest {
-    /** The reasoning effort; empty for the harness's default. */
-    effort: string;
-
-    /** The harness name from the settings. */
-    harnessName: string;
-
-    /** Whether the run records scenarios through the recorders; false runs the harness only. */
+export interface OutcomeMessageOptions {
+    /** Whether the run recorded; false for a session that records nothing. */
     isRecording: boolean;
 
-    /** The model; empty for the harness's default. */
-    model: string;
+    /** How the run ended. */
+    outcome: HarnessRunStatus;
 
-    /** What the agent should explore and record. */
-    prompt: string;
+    /** Why a failed run failed; empty when no reason is known. */
+    reason: string;
 
-    /** The endpoints of the picked recorders; ignored for a harness-only session. */
-    recorders: string[];
+    /** The scenarios with a saved flow. */
+    savedCount: number;
 
-    /** The run's time limit, in minutes; 0 means no limit. NaN or a negative number is refused. */
-    timeoutMinutes: number;
-
-    /** The workspace folder the runs folder is resolved against; empty when none is open. */
-    workspaceFolder: string;
+    /** All scenarios. */
+    totalCount: number;
 }
 
-/** A change of the run, sent to listeners: an agent event, new scenarios, or a new state. */
-export type AutonomousRunChange = AutonomousRunEventChange | AutonomousRunScenariosChange | AutonomousRunStateChange;
+/**
+ * The inputs of {@link G4AutonomousRunService.getRunFiles}.
+ */
+export interface RunFilesOptions {
+    /** The run result. */
+    result: HarnessRunResult;
 
-/** How a run ended. */
-export type AutonomousRunOutcome = 'completed' | 'failed' | 'stopped' | 'timedOut';
+    /** The finished run state, written into run.json. */
+    state: object;
+}
+
+/** A change of the run, sent to listeners: a console line, new scenarios, or a new state. */
+export type AutonomousRunChange = AutonomousRunEventChange | AutonomousRunScenariosChange | AutonomousRunStateChange;
 
 /** Where a run is in its lifecycle. */
 export type AutonomousRunPhase = 'finished' | 'idle' | 'running' | 'starting' | 'stopping';
+
+/** Where a run runs: on this machine (the local runner) or on the G4 Hub (the Hub runner). */
+export type AutonomousRunnerName = 'hub' | 'local';

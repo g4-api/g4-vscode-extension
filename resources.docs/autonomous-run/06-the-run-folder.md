@@ -6,13 +6,13 @@
 
 ⏱️ **About 5 minutes**
 
-Every run writes into its own folder. Knowing what each file is lets you check what the agent was told, read what it did, and find the flows it recorded. This module lists every file the extension and the helper write, and shows the shape of the three JSON files.
+Every run writes into its own folder. Knowing what each file is lets you check what the agent was told, read what it did, and find the flows it recorded. This module lists the files both runners share, the working files of a run on this machine, and the shape of the JSON files.
 
 In this module, you will:
 
 - Find the run folder of a run
 - Learn what each file holds and who writes it
-- Read the ledger and the run summary
+- Read the scenarios and the run summary
 
 ---
 
@@ -30,9 +30,9 @@ To open it, click **Open Run Folder** on the result view. The folder opens in yo
 
 ## Step 2: Know the files
 
-A harness-only session (**Record Scenarios** off) writes only `brief.md`, `run.json`, the agent output files (`events.jsonl`, `stderr.log`), and the agent's final message; it has no request file, helper, ledger, or scenario folders.
+Both runners leave the same shared files, written from the run's events and its result: `events.jsonl`, `run.json`, `final-message.md`, `scenarios.json`, and one `scenarios/NN-name/flow.json` per kept flow. A run on this machine also keeps its working files next to them.
 
-Here is a finished run folder of a recording run:
+Here is a finished run folder of a recording run on this machine:
 
 ```text
 autonomous-runs/
@@ -40,11 +40,13 @@ autonomous-runs/
     brief.md
     recording-request.json
     g4-recorder.ps1
+    ledger.json
+    harness-output.jsonl
+    stderr.log
+    events.jsonl
+    final-message.md
     scenarios.json
     run.json
-    events.jsonl
-    stderr.log
-    final-message.md
     scenarios/
       01-create-a-purchase-order/
         flow.json
@@ -52,75 +54,89 @@ autonomous-runs/
         flow.json
 ```
 
-| File | Written by | When | What it holds |
-| --- | --- | --- | --- |
-| `brief.md` | Extension | Before the agent starts | The full instructions the agent receives. See Module 4 |
-| `recording-request.json` | Extension | Before the agent starts | The Hub address and the recording request: the picked recorders, and this VS Code excluded from recording. It also holds each recorder's excluded events. It never holds your token |
-| `g4-recorder.ps1` | Extension | Before the agent starts | A copy of the recorder helper. See Module 8 |
-| `scenarios.json` | Extension first, then the helper | Empty at the start, updated after every helper call | The ledger: one entry per scenario |
-| `run.json` | Extension | At the start, and again when the run ends | The state of the run, and at the end the exit code and the scenario totals |
-| `events.jsonl` | Extension | While the agent runs | The raw output of the agent, one line per line it printed. The console is built from it |
-| `stderr.log` | Extension | While the agent runs | The error output of the agent |
-| `final-message.md` | Extension, or Codex | When the run ends | The agent's final answer. For Claude Code the extension writes it from the final result. Codex writes the file itself. For Hermes the extension writes it from the final result, or from its error text when the run failed without an answer. An OpenCode run reports no final text, so this file is not created |
-| `scenarios/NN-name/flow.json` | Helper | When a recording is stopped | The recorded flow of one scenario, saved byte for byte as the Hub returned it unless a recorder's excluded events removed actions from it |
+The shared files, from both runners:
 
-The scenario folder name is the scenario number, two digits, then the scenario name in lower case: letters and digits only, other characters folded into single hyphens, at most 40 characters. A name with no letters or digits becomes `scenario`.
+| File | When | What it holds |
+| --- | --- | --- |
+| `events.jsonl` | While the run runs | Every event of the run, one JSON line each: `run`, `session`, `ready`, `text`, `tool`, `error`, `flow`, `result`, and last `completed`, which carries the result. The console is built from it |
+| `run.json` | When the run starts, and again when it ends | The state of the run, and at the end the exit code, the result's summary, and the scenario totals |
+| `final-message.md` | When the run ends | The agent's final answer, when it gave one |
+| `scenarios.json` | When the run ends | One scenario per flow of the result |
+| `scenarios/NN-name/flow.json` | When the run ends | The recorded flow of one scenario. A recording that captured nothing gets a scenario but no file |
 
-> **📝 Note:** You may see `scenarios.json.tmp` for a moment. Both the extension and the helper write the ledger to a temporary file first and then swap it in, so a reader never sees half a file.
+The working files of a run on this machine:
+
+| File | Written by | What it holds |
+| --- | --- | --- |
+| `brief.md` | Extension | The full instructions the agent receives. See Module 4 |
+| `recording-request.json` | Extension | The Hub address and the recording request: the picked recorders, and this VS Code excluded from recording. It also holds each recorder's excluded events. It never holds your token |
+| `g4-recorder.ps1` | Extension | A copy of the recorder helper. See Module 8 |
+| `ledger.json` | Extension first, then the helper | The helper's ledger: every scenario the agent planned, updated after every helper call |
+| `harness-output.jsonl` | Extension | The raw output of the agent, one line per line it printed |
+| `stderr.log` | Extension | The error output of the agent |
+
+A run from the Hub keeps one working file, `brief.md`, which holds the prompt as it was sent; the Hub wraps it in its own brief. A session that records nothing (**Record Scenarios** off) has no request file, helper, ledger, or scenario folders.
+
+The scenario folder name is the flow's number, two digits, then the scenario name in lower case: letters and digits only, other characters folded into single hyphens, at most 40 characters. A name with no letters or digits becomes `scenario`. A flow of a Hub run has no scenario name, so its folder is named after its recording id. The helper names the folders of a run on this machine the same way, numbering a scenario when its first recording starts, so its flows land where the result puts them.
+
+> **📝 Note:** You may see `ledger.json.tmp` for a moment. Both the extension and the helper write the ledger to a temporary file first and then swap it in, so a reader never sees half a file.
 
 ---
 
-## Step 3: Read the ledger
+## Step 3: Read the scenarios
 
-`scenarios.json` has a `version` and a list of scenarios. Each scenario has these fields:
+`scenarios.json` has a `version` and a list of scenarios, one per flow of the run result, in the order the agent recorded them. Each scenario has these fields:
 
 | Field | Meaning |
 | --- | --- |
 | `index` | The scenario number, from 1 |
-| `name` | The name the agent gave it |
+| `name` | The name the agent gave it, or `Recording <id>` when the runner does not name scenarios (the Hub) |
 | `folder` | The scenario folder, relative to the run folder |
-| `recording` | `planned`, `recording`, `saved`, `empty`, `failed`, or `aborted` |
-| `result` | `pending`, `passed`, `failed`, or `skipped` |
+| `recording` | `saved` when the flow was kept, `empty` when the recording captured nothing |
+| `result` | `passed`, `failed`, `skipped`, or `pending` when the agent gave no verdict |
 | `note` | The note the agent gave with its result |
-| `error` | Why recording failed or was aborted. Empty otherwise |
 | `flowPath` | The saved flow, relative to the run folder. Empty when none was saved |
 | `ruleCount` | The number of actions in the saved flow |
-| `sessionId` | The Hub session of the latest recording |
-| `startedAt`, `stoppedAt` | When the latest recording started and stopped, as ISO times |
+| `recorder` | The recorder the recording ran on. Empty when the runner does not know it, for example a run on this machine with several recorders |
+| `recordingId` | The id of the recording |
 
 ```json
 {
     "scenarios": [
         {
-            "error": "",
             "flowPath": "scenarios/01-create-a-purchase-order/flow.json",
             "folder": "scenarios/01-create-a-purchase-order",
             "index": 1,
             "name": "Create a purchase order",
             "note": "Order created with one line item.",
+            "recorder": "machine-a (UiaDriver)",
             "recording": "saved",
+            "recordingId": "0f3c2d7e-5a41-4b8e-9d3a-6b1f7c8e2a10",
             "result": "passed",
-            "ruleCount": 14,
-            "sessionId": "0f3c2d7e-5a41-4b8e-9d3a-6b1f7c8e2a10",
-            "startedAt": "2026-11-08T12:31:02.1480000Z",
-            "stoppedAt": "2026-11-08T12:32:40.7710000Z"
+            "ruleCount": 14
         }
     ],
     "version": 1
 }
 ```
 
+A scenario the agent only planned, and never recorded, is not in `scenarios.json`. On this machine you still find it, with its verdict, in `ledger.json`, whose fields Module 8 lists.
+
 ---
 
 ## Step 4: Read the run summary
 
-`run.json` is written once when the run starts, with the state at that moment, and again when it ends. The final file holds the state plus `exitCode` and `scenarios` totals:
+`run.json` is written once when the run starts, with the state at that moment, and again when it ends. The final file holds the state plus `exitCode`, the `result` summary, and the `scenarios` totals:
 
 ```json
 {
     "effort": "high",
     "finishedAt": "2026-11-08T12:41:15.002Z",
     "harnessName": "Claude (sandbox)",
+    "harnessType": "claude",
+    "hubUrl": "",
+    "isHub": false,
+    "isRecording": true,
     "isSandbox": true,
     "message": "The agent finished: 2 of 3 scenario flows saved.",
     "model": "claude-fable-5-1",
@@ -130,15 +146,18 @@ The scenario folder name is the scenario number, two digits, then the scenario n
         "machine-a (UiaDriver)"
     ],
     "runFolder": "autonomous-runs/20261108-143005",
+    "runId": "6f1c2a90-3d4e-4b5f-8a6b-7c8d9e0f1a2b",
     "sessionId": "9a1b2c3d-0000-4000-8000-000000000000",
     "startedAt": "2026-11-08T12:30:05.114Z",
-    "toolServers": [
-        {
-            "name": "g4",
-            "status": "connected"
-        }
-    ],
+    "timeoutMinutes": 0,
     "exitCode": 0,
+    "result": {
+        "durationMilliseconds": 670000,
+        "errors": [],
+        "harness": "claude",
+        "runId": "6f1c2a90-3d4e-4b5f-8a6b-7c8d9e0f1a2b",
+        "status": "completed"
+    },
     "scenarios": {
         "failed": 0,
         "passed": 2,
@@ -148,7 +167,7 @@ The scenario folder name is the scenario number, two digits, then the scenario n
 }
 ```
 
-In the real file, `runFolder` is the full path. `outcome` is one of `completed`, `failed`, `stopped`, or `timedOut`.
+In the real file, `runFolder` is the full path. `outcome` and `result.status` are one of `completed`, `failed`, `stopped`, or `timedOut`. A run from the Hub has `isHub` set to `true`, the Hub address in `hubUrl`, and the Hub's run id.
 
 ---
 
@@ -203,8 +222,8 @@ gets no `options`, and its own `assertions.json` decides.
 ## ✔ Check your work
 
 - [ ] You opened the run folder of a finished run
-- [ ] You found `brief.md`, `scenarios.json`, `run.json`, and the `scenarios` folder
-- [ ] You can tell which files the extension wrote and which the helper wrote
+- [ ] You found `events.jsonl`, `scenarios.json`, `run.json`, and the `scenarios` folder
+- [ ] You can tell the shared files of both runners from the working files of a run on this machine
 - [ ] `run.json` shows the outcome and the scenario totals
 
 ---

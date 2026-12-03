@@ -6,14 +6,42 @@ All notable user-visible changes to G4 Studio are listed here. The format follow
 
 ### Added
 
-- The Autonomous tab can run the agent on the G4 Hub. A new **Run On** field picks **This machine** (the runner as
-  before) or **Hub**. A Hub run offers the harnesses and registered recorders the Hub lists, streams the agent's steps
-  into the same console, stops through the Hub, and saves the result in a local run folder: one
-  `scenarios/NN-<recording id>/flow.json` per flow, `scenarios.json`, `final-message.md`, `run.json` and
-  `events.jsonl`. The Hub keeps nothing after a run.
+- The Autonomous tab can run the agent on the G4 Hub. A **Run from Hub** switch, off by default and remembered per
+  workspace, picks the runner. Both positions use the same harness, model, effort, time limit and prompt from the
+  extension settings; on, the form lists the recorders registered on the Hub and offers an optional **Executable on
+  the Hub** (empty runs the tool's own command from the Hub's `PATH`; the local executable path is never sent). A Hub
+  run streams the agent's steps into the same console, stops through the Hub (waiting up to 60 seconds for the
+  flows), and saves the result in a local run folder. A run the Hub refuses shows the Hub's reason and writes nothing.
+  The Hub keeps nothing after a run.
+- Both runners speak one run contract, mirrored from the Hub's models: the same run request (harness, prompt,
+  recorder names, recording settings, time limit), the same events (`run`, `session`, `ready`, `text`, `tool`,
+  `error`, `flow`, `result`, and last `completed`), and the same result (status, exit code, final message, errors,
+  flows). The run page and the run folder read only the contract, so both runners leave the same shared files:
+  `events.jsonl` (the contract events), `run.json`, `final-message.md`, `scenarios.json` and
+  `scenarios/NN-<name>/flow.json`. A local run checks its request with the Hub's rules and words, including that the
+  harness program exists, before it writes anything.
+- A harness of the Autonomous settings takes `environment`: name and text value pairs set for the harness process
+  only, on this machine or on the Hub, for example a model provider key or `HERMES_HOME`. The Settings Editor edits
+  them under **Environment Variables**. They are never logged.
 - Hermes is a harness type of the Autonomous runner (`"type": "hermes"`), next to Claude Code, Codex and OpenCode. G4
   starts it with `chat --query-file - --format stream-json --yolo --in <run folder>`, and with `-m` and `--reasoning`
   for the picked model and effort. Hermes reads its tool servers from its own home (`HERMES_HOME`).
+
+### Changed
+
+- A local autonomous run keeps the recorder helper's ledger in `ledger.json`, and the agent's raw output in
+  `harness-output.jsonl`; `events.jsonl` now holds the run's contract events. The helper numbers a scenario folder
+  when the scenario first records, so the folders follow the flows of the run result. While a run runs, the
+  scenario list shows each stopped recording; when it ends, it shows the scenarios of the run result.
+- Recorders of a local run are named by their label and driver, for example `machine-a (UiaDriver)`, as the Hub names
+  its recorders.
+
+### Removed
+
+- `requiredToolServers` of a harness, the Settings Editor's **Required Tool Servers** list, and the check that
+  stopped a Claude Code run when a listed tool server did not connect. Many runs use skills and API calls instead of
+  tool servers. A manifest that still has the field loads without a notice; the agent's start line still lists its
+  tool servers with their status.
 
 ## 2026.12.42
 

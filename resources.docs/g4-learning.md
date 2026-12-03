@@ -113,7 +113,7 @@ Let an AI agent explore your application while G4 records each scenario you ask 
 **You'll learn to:**
 
 - Add a Claude Code, Codex, Hermes, or OpenCode harness, in a sandbox or on your machine, or run one on the G4 Hub
-- Choose models, reasoning efforts, and the tool servers a run requires
+- Choose models and reasoning efforts, and pass environment values to the agent
 - Pick recorders, write the prompt, then start, watch, and stop a run
 - Find every file a run writes, then replay and publish a recorded flow
 
