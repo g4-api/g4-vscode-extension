@@ -11,7 +11,7 @@ A **harness** tells G4 which agent tool to start and where it lives. Until you a
 In this module, you will:
 
 - Open the **Autonomous Runs** section of the Settings Editor
-- Add a harness for Claude Code, Codex, or OpenCode
+- Add a harness for Claude Code, Codex, Hermes, or OpenCode
 - Choose a sandbox launcher or an executable on your machine
 - Set the run folder and the time limit
 
@@ -45,7 +45,7 @@ The section starts with two fields:
    | Field | Manifest key | What to enter |
    | --- | --- | --- |
    | **Name** | `name` | The label shown in the run form, for example `Claude (sandbox)`. Must be unique |
-   | **Tool** | `type` | **Claude Code** (`claude`), **Codex** (`codex`), or **OpenCode** (`opencode`) |
+   | **Tool** | `type` | **Claude Code** (`claude`), **Codex** (`codex`), **Hermes** (`hermes`), or **OpenCode** (`opencode`) |
    | **Launcher or Executable** | `executable` | The path or command that starts the tool. See Step 3 |
 
    ![A harness card with name, tool, and executable](images/02-harness-card.png)
@@ -78,6 +78,8 @@ The same harness in `manifest.json` looks like this:
 ```
 
 If you leave **Name** empty, G4 names the harness after its tool and position, for example `claude 1`. A name that appears twice keeps only its first entry.
+
+> **📝 Note:** Hermes reads its model provider and its tool servers (MCP servers) from its own home folder, the one `HERMES_HOME` names. G4 passes nothing about tool servers to Hermes, so configure the `g4` and recorder servers in that home as you do for the other tools. For **Launcher or Executable**, enter the `hermes.exe` of your Hermes install, or a launcher that sets `HERMES_HOME`.
 
 ---
 

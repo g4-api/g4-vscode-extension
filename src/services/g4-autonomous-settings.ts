@@ -22,7 +22,7 @@ const MAXIMUM_TIMEOUT_MINUTES = Math.floor((2 ** 31 - 1) / (60 * 1000));
 const LAUNCHER_EXTENSIONS = new Set(['.bat', '.cmd']);
 
 // The agent command-line tools the extension can drive.
-const HARNESS_TYPES = new Set<string>(['claude', 'codex', 'opencode']);
+const HARNESS_TYPES = new Set<string>(['claude', 'codex', 'hermes', 'opencode']);
 
 // Driver name shown for a recorder whose manifest entry does not name its driver.
 const UNKNOWN_DRIVER_TEXT = 'Recorder';
@@ -220,7 +220,7 @@ export class G4AutonomousSettings {
         const type = G4AutonomousSettings.convertToText(harness.type).toLowerCase();
 
         if (!HARNESS_TYPES.has(type)) {
-            return { issue: `Harness ${position} has an unknown type "${type}"; use claude, codex, or opencode.` };
+            return { issue: `Harness ${position} has an unknown type "${type}"; use claude, codex, hermes, or opencode.` };
         }
 
         // Without an executable there is nothing to start.
@@ -311,4 +311,4 @@ export interface AutonomousHarness {
 }
 
 /** The agent command-line tools the extension can drive. */
-export type AutonomousHarnessType = 'claude' | 'codex' | 'opencode';
+export type AutonomousHarnessType = 'claude' | 'codex' | 'hermes' | 'opencode';

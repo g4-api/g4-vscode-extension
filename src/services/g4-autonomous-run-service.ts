@@ -242,6 +242,49 @@ export class G4AutonomousRunService {
     }
 
     /**
+     * Creates the run folder: a timestamp under the runs folder, made unique when two runs start in the same second.
+     *
+     * @remarks
+     * Public because the Hub runner (`G4HubHarnessRunService`) names its run folders the same way, so the
+     * runs of both runners sort together in the runs folder.
+     *
+     * @param runsFolder - The absolute runs folder.
+     * @returns The absolute run folder, created.
+     */
+    public static async newRunFolder(runsFolder: string): Promise<string> {
+        // Name the folder by the local start time, sortable and readable.
+        const now = new Date();
+        const convertToTwoDigitText = (value: number): string => `${value}`.padStart(2, '0');
+        const month = convertToTwoDigitText(now.getMonth() + 1);
+        const day = convertToTwoDigitText(now.getDate());
+        const hours = convertToTwoDigitText(now.getHours());
+        const minutes = convertToTwoDigitText(now.getMinutes());
+        const seconds = convertToTwoDigitText(now.getSeconds());
+        const date = `${now.getFullYear()}${month}${day}`;
+        const time = `${hours}${minutes}${seconds}`;
+        const baseName = `${date}-${time}`;
+
+        // Add a counter when the name is taken; mkdir without recursive fails on an existing folder.
+        await fsPromises.mkdir(runsFolder, { recursive: true });
+
+        for (let attempt = 1; ; attempt++) {
+            const folderName = attempt === 1 ? baseName : `${baseName}-${attempt}`;
+            const runFolder = path.join(runsFolder, folderName);
+
+            try {
+                await fsPromises.mkdir(runFolder);
+                return runFolder;
+            } catch (error: unknown) {
+                const isTaken = (error as NodeJS.ErrnoException)?.code === 'EEXIST';
+
+                if (!isTaken) {
+                    throw error;
+                }
+            }
+        }
+    }
+
+    /**
      * Starts an autonomous run.
      *
      * @remarks
@@ -362,11 +405,13 @@ export class G4AutonomousRunService {
      * Runs once per run. The inventory goes into the run state (and so into `run.json`) and becomes the
      * first console line. When the harness requires tool servers that the agent did not connect, the agent
      * is stopped before it can try the screen without them, and the run fails with the reason. A harness
-     * that reports no inventory (Codex, OpenCode) is only announced; nothing can be checked.
+     * that reports no inventory (Codex, Hermes, OpenCode) is only announced; nothing can be checked. Hermes
+     * names its model in its start event, so that line is kept in the announcement.
      *
      * @param inventory - What the agent reported, or undefined when its harness reports nothing.
+     * @param readyText - The line the harness's own start event carries; empty when it carries none.
      */
-    private addAgentReadyEvent(inventory: AutonomousAgentInventory | undefined): void {
+    private addAgentReadyEvent(inventory: AutonomousAgentInventory | undefined, readyText = ''): void {
         // Report the start only once, even when a harness repeats its first event.
         if (this._isAgentReady) {
             return;
@@ -384,8 +429,11 @@ export class G4AutonomousRunService {
             const uncheckedText = isChecked
                 ? ` The required tool servers (${requiredNames.join(', ')}) cannot be checked.`
                 : '';
+            const announcementText = readyText.length > 0
+                ? readyText
+                : 'Agent ready.';
 
-            this.addEventEntry('ready', `Agent ready. This harness does not report its tools.${uncheckedText}`);
+            this.addEventEntry('ready', `${announcementText} This harness does not report its tools.${uncheckedText}`);
             return;
         }
 
@@ -452,7 +500,7 @@ export class G4AutonomousRunService {
 
         // The agent's start is checked against the required tool servers once, then shown as a line.
         if (event.kind === 'ready') {
-            this.addAgentReadyEvent(event.inventory);
+            this.addAgentReadyEvent(event.inventory, event.text);
             return;
         }
 
@@ -837,45 +885,6 @@ export class G4AutonomousRunService {
             timeoutMinutes: 0,
             toolServers: []
         };
-    }
-
-    /**
-     * Creates the run folder: a timestamp under the runs folder, made unique when two runs start in the same second.
-     *
-     * @param runsFolder - The absolute runs folder.
-     * @returns The absolute run folder, created.
-     */
-    private static async newRunFolder(runsFolder: string): Promise<string> {
-        // Name the folder by the local start time, sortable and readable.
-        const now = new Date();
-        const convertToTwoDigitText = (value: number): string => `${value}`.padStart(2, '0');
-        const month = convertToTwoDigitText(now.getMonth() + 1);
-        const day = convertToTwoDigitText(now.getDate());
-        const hours = convertToTwoDigitText(now.getHours());
-        const minutes = convertToTwoDigitText(now.getMinutes());
-        const seconds = convertToTwoDigitText(now.getSeconds());
-        const date = `${now.getFullYear()}${month}${day}`;
-        const time = `${hours}${minutes}${seconds}`;
-        const baseName = `${date}-${time}`;
-
-        // Add a counter when the name is taken; mkdir without recursive fails on an existing folder.
-        await fsPromises.mkdir(runsFolder, { recursive: true });
-
-        for (let attempt = 1; ; attempt++) {
-            const folderName = attempt === 1 ? baseName : `${baseName}-${attempt}`;
-            const runFolder = path.join(runsFolder, folderName);
-
-            try {
-                await fsPromises.mkdir(runFolder);
-                return runFolder;
-            } catch (error: unknown) {
-                const isTaken = (error as NodeJS.ErrnoException)?.code === 'EEXIST';
-
-                if (!isTaken) {
-                    throw error;
-                }
-            }
-        }
     }
 
     /**

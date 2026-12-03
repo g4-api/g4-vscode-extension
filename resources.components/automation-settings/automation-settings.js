@@ -2390,7 +2390,7 @@ function updateSection(id) {
 
 /**
  * Builds the "Autonomous Runs" section: where run folders go, how long a run may take, and the agent
- * harnesses (Claude Code, Codex, OpenCode) a run can start.
+ * harnesses (Claude Code, Codex, Hermes, OpenCode) a run can start.
  *
  * @returns {string} HTML markup for the section.
  */
@@ -2661,6 +2661,7 @@ function writeHarnessCard(harness, index) {
     const typeChoices = [
         { value: 'claude', text: 'Claude Code' },
         { value: 'codex', text: 'Codex' },
+        { value: 'hermes', text: 'Hermes' },
         { value: 'opencode', text: 'OpenCode' }
     ];
 
@@ -2719,7 +2720,7 @@ function writeHarnessCard(harness, index) {
         ${writeListRows({
         path: `${base}.requiredToolServers`,
         label: 'Required Tool Servers',
-        hint: 'MCP server names, for example g4-uia-recorder for the screen tools. A Claude Code run stops at once when one does not connect.',
+        hint: 'MCP server names, for example g4-uia-recorder for the screen tools. A Claude Code run stops at once when one does not connect. Hermes reads its servers from its own home (HERMES_HOME).',
         isUnique: true,
         emptyText: 'No required tool servers. Nothing is checked at the start.',
         testId: `${testId}-required-tool-servers`

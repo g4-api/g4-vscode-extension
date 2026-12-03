@@ -10,7 +10,7 @@ This path shows how to set that up, start a run, follow it, and use what it prod
 
 ## Who is this for?
 
-Anyone who already has a G4 project with a working recorder and wants an agent (Claude Code, Codex, or OpenCode) to do the exploring. You do not need to write code. You do need to be comfortable editing a few settings in the Settings Editor.
+Anyone who already has a G4 project with a working recorder and wants an agent (Claude Code, Codex, Hermes, or OpenCode) to do the exploring. You do not need to write code. You do need to be comfortable editing a few settings in the Settings Editor.
 
 ## What you'll do
 
@@ -30,7 +30,7 @@ By the end you will be able to:
 - A G4 project open in VS Code with the **G4 extension** installed
 - The G4 Hub running and reachable at the address in your project's `manifest.json`
 - At least one recorder that works. Check it with the recorder panel before you start
-- One of the agent tools installed or available as a sandbox launcher: Claude Code, Codex, or OpenCode
+- One of the agent tools installed or available as a sandbox launcher: Claude Code, Codex, Hermes, or OpenCode. To run the agent on the G4 Hub machine instead, the Hub needs a harness in its own settings (see Module 5)
 - A G4 token in `manifest.json`
 
 > **💡 New words:** A **harness** is one entry in your settings that says which agent tool to start and where it lives. A **scenario** is one thing you want recorded, such as "create a purchase order". A **run** is one start-to-finish session of the agent. The **run folder** is the folder that run writes into.
@@ -44,10 +44,10 @@ Work through these in order. Each one builds on the previous.
 | # | Module | What you'll do | Time |
 | --- | --- | --- | --- |
 | 1 | [What an autonomous run is](01-what-an-autonomous-run-is.md) | See what the run does and what it produces | ~4 min |
-| 2 | [Configure a harness](02-configure-a-harness.md) | Add Claude Code, Codex, or OpenCode to your settings | ~8 min |
+| 2 | [Configure a harness](02-configure-a-harness.md) | Add Claude Code, Codex, Hermes, or OpenCode to your settings | ~8 min |
 | 3 | [Models, efforts, and required tool servers](03-models-efforts-and-tool-servers.md) | Offer choices in the run form and fail fast when a server is missing | ~6 min |
 | 4 | [Choose recorders and write the brief](04-choose-recorders-and-write-the-brief.md) | Pick the recorders and write the prompt | ~6 min |
-| 5 | [Start and watch a run](05-start-and-watch-a-run.md) | Start the agent, follow the console, and stop it | ~8 min |
+| 5 | [Start and watch a run](05-start-and-watch-a-run.md) | Start the agent here or on the G4 Hub, follow the console, and stop it | ~8 min |
 | 6 | [The run folder](06-the-run-folder.md) | Find every file a run writes | ~5 min |
 | 7 | [Replay and publish a scenario](07-replay-and-publish-a-scenario.md) | Open a recorded flow, run it, and share it | ~6 min |
 | 8 | [The recorder helper reference](08-the-recorder-helper-reference.md) | Look up the actions and exit codes of `g4-recorder.ps1` | ~4 min |

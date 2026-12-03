@@ -128,6 +128,18 @@ describe('G4AutonomousRunService agent start', () => {
         assert.equal(event.kind, 'ready');
         assert.equal(event.text, 'Agent ready. This harness does not report its tools. The required tool servers (g4-uia-recorder) cannot be checked.');
     });
+
+    it('keeps the model a Hermes start names, and says that its tools cannot be checked', () => {
+        const { internals, service, stopCalls } = newRunningService({ requiredToolServers: [], type: 'hermes' });
+
+        internals.addEvent({ kind: 'ready', text: 'Agent ready: model nvidia/nemotron-3-ultra-550b-a55b.' });
+
+        const [event] = service.snapshot.events;
+
+        assert.equal(stopCalls.length, 0);
+        assert.equal(event.kind, 'ready');
+        assert.equal(event.text, 'Agent ready: model nvidia/nemotron-3-ultra-550b-a55b. This harness does not report its tools.');
+    });
 });
 
 describe('G4AutonomousRunService ledger', () => {

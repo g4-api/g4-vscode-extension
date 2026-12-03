@@ -61,7 +61,7 @@ autonomous-runs/
 | `run.json` | Extension | At the start, and again when the run ends | The state of the run, and at the end the exit code and the scenario totals |
 | `events.jsonl` | Extension | While the agent runs | The raw output of the agent, one line per line it printed. The console is built from it |
 | `stderr.log` | Extension | While the agent runs | The error output of the agent |
-| `final-message.md` | Extension, or Codex | When the run ends | The agent's final answer. For Claude Code the extension writes it from the final result. Codex writes the file itself. An OpenCode run reports no final text, so this file is not created |
+| `final-message.md` | Extension, or Codex | When the run ends | The agent's final answer. For Claude Code the extension writes it from the final result. Codex writes the file itself. For Hermes the extension writes it from the final result, or from its error text when the run failed without an answer. An OpenCode run reports no final text, so this file is not created |
 | `scenarios/NN-name/flow.json` | Helper | When a recording is stopped | The recorded flow of one scenario, saved byte for byte as the Hub returned it unless a recorder's excluded events removed actions from it |
 
 The scenario folder name is the scenario number, two digits, then the scenario name in lower case: letters and digits only, other characters folded into single hyphens, at most 40 characters. A name with no letters or digits becomes `scenario`.

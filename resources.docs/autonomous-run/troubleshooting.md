@@ -129,7 +129,7 @@ These messages come back to the run form as a red notice. Nothing is written to 
 - **Fix:** Add a recorder, click **Save**, and refresh the form, or switch off **Record Scenarios**.
 - **Source:** `resources.components/automation-autonomous/automation-autonomous.js:1373` and `:896`
 
-### No harness is configured. Add Claude Code, Codex, or OpenCode under Autonomous Runs in the Settings Editor
+### No harness is configured. Add Claude Code, Codex, Hermes, or OpenCode under Autonomous Runs in the Settings Editor
 
 - **Cause:** No usable harness exists. The note beside **Start** reads `No harness is configured.`
 - **Check:** Open **Autonomous Runs** in the Settings Editor. Skipped entries are explained in the next group.
@@ -163,11 +163,11 @@ These notices appear in the run form when `settings.autonomousSettings.harnesses
 - **Fix:** Replace the entry with a harness object, or add it again in the Settings Editor.
 - **Source:** `src/services/g4-autonomous-settings.ts:189`
 
-### Harness N has an unknown type "TYPE"; use claude, codex, or opencode
+### Harness N has an unknown type "TYPE"; use claude, codex, hermes, or opencode
 
-- **Cause:** The `type` of entry N is not one of the three tools. The comparison ignores case and spaces at the ends.
+- **Cause:** The `type` of entry N is not one of the four tools. The comparison ignores case and spaces at the ends.
 - **Check:** Look at the **Tool** field of the harness card.
-- **Fix:** Choose **Claude Code**, **Codex**, or **OpenCode**.
+- **Fix:** Choose **Claude Code**, **Codex**, **Hermes**, or **OpenCode**.
 - **Source:** `src/services/g4-autonomous-settings.ts:197`
 
 ### Harness "NAME" has no executable and was skipped
@@ -190,7 +190,7 @@ These notices appear in the run form when `settings.autonomousSettings.harnesses
 
 ### Agent ready. This harness does not report its tools
 
-- **Cause:** This is information, not an error. Codex and OpenCode do not report their tools at the start, so G4 cannot count them or check tool servers. If you listed required servers, the line adds `The required tool servers (...) cannot be checked.`
+- **Cause:** This is information, not an error. Codex, Hermes, and OpenCode do not report their tools at the start, so G4 cannot count them or check tool servers. If you listed required servers, the line adds `The required tool servers (...) cannot be checked.`
 - **Check:** Look at the first console line.
 - **Fix:** Nothing is needed. Use Claude Code if you need the check.
 - **Source:** `src/services/g4-autonomous-run-service.ts:375-378`
@@ -401,6 +401,54 @@ The agent sees these lines when it calls `g4-recorder.ps1`. The exit code is in 
 - **Check:** Open `scenarios.json` and look at the `folder` values.
 - **Fix:** Use a folder like `scenarios/01-name`, or start a new run.
 - **Source:** `resources.autonomous/g4-recorder.ps1:374`
+
+---
+
+## Messages of a run on the Hub
+
+These notices appear when **Run On** is **Hub**. The Hub checks each run itself, so its refusal is shown as it arrives.
+
+### The G4 Hub at URL did not list its harnesses and recorders
+
+- **Cause:** The Hub did not answer, or it answered the harness or recorder list with an error. A Hub without the harnesses API answers `HTTP 404`.
+- **Check:** Open the Hub address from your `manifest.json` in a browser and look for `/api/v4/g4/harnesses`.
+- **Fix:** Start or update the Hub, then click the **refresh** button next to **Harness**.
+- **Source:** `src/services/g4-hub-harness-run-service.ts`
+
+### The G4 Hub offers no harness
+
+- **Cause:** The Hub settings configure no harness under `G4:Harnesses`, or every entry was skipped at the Hub's start.
+- **Check:** Open the Hub's `appsettings.json` and look at `G4:Harnesses`.
+- **Fix:** Add a harness with a `Name`, a `Type`, and an `Executable`, restart the Hub, and refresh the form.
+- **Source:** `resources.components/automation-autonomous/automation-autonomous.js`
+
+### The G4 Hub refused the run
+
+- **Cause:** The Hub answered `400`: the prompt is empty, the recorder is not registered, or the recording settings have no authentication. The Hub's own reason follows the colon.
+- **Check:** Look at the **Prompt**, the **Recorder**, and the `authentication` of your `manifest.json`.
+- **Fix:** Write a prompt, pick a registered recorder, or add your G4 token, then start again.
+- **Source:** `src/services/g4-hub-harness-client.ts`
+
+### The G4 Hub does not offer this harness
+
+- **Cause:** The Hub answered `404`: the harness was removed from the Hub settings after the form read the list.
+- **Check:** Click the **refresh** button next to **Harness**.
+- **Fix:** Pick a harness from the refreshed list.
+- **Source:** `src/services/g4-hub-harness-client.ts`
+
+### The recorder already serves another run
+
+- **Cause:** The Hub answered `409`: another Hub run records with the same recorder.
+- **Check:** Ask who else runs on the Hub, or wait for that run to end.
+- **Fix:** Pick another recorder, or start again when the other run ended.
+- **Source:** `src/services/g4-hub-harness-client.ts`
+
+### The run failed (the connection to the G4 Hub was lost: REASON)
+
+- **Cause:** The event stream of a Hub run broke before the run ended. The Hub stops a run whose client went away, so no flows come back.
+- **Check:** Make sure the Hub still runs and the network between the machines is up.
+- **Fix:** Start the run again.
+- **Source:** `src/services/g4-hub-harness-run-service.ts`
 
 ---
 

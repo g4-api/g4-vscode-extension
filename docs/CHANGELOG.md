@@ -2,6 +2,19 @@
 
 All notable user-visible changes to G4 Studio are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Added
+
+- The Autonomous tab can run the agent on the G4 Hub. A new **Run On** field picks **This machine** (the runner as
+  before) or **Hub**. A Hub run offers the harnesses and registered recorders the Hub lists, streams the agent's steps
+  into the same console, stops through the Hub, and saves the result in a local run folder: one
+  `scenarios/NN-<recording id>/flow.json` per flow, `scenarios.json`, `final-message.md`, `run.json` and
+  `events.jsonl`. The Hub keeps nothing after a run.
+- Hermes is a harness type of the Autonomous runner (`"type": "hermes"`), next to Claude Code, Codex and OpenCode. G4
+  starts it with `chat --query-file - --format stream-json --yolo --in <run folder>`, and with `-m` and `--reasoning`
+  for the picked model and effort. Hermes reads its tool servers from its own home (`HERMES_HOME`).
+
 ## 2026.12.42
 
 ### Fixed

@@ -12,14 +12,21 @@ import { Utilities } from '../extensions/utilities';
 import { WebviewComponents } from '../extensions/webview-components';
 
 import { G4AutonomousSettings } from '../services/g4-autonomous-settings';
+import { G4BrandingService } from '../services/g4-branding-service';
+import { G4HubHarnessRunService } from '../services/g4-hub-harness-run-service';
 
-import type { G4AutonomousRunService } from '../services/g4-autonomous-run-service';
+import type {
+    AutonomousRunChange,
+    G4AutonomousRunService
+} from '../services/g4-autonomous-run-service';
 import type { AutonomousSettings } from '../services/g4-autonomous-settings';
 import type { RecorderOptions } from '../services/g4-recording-service';
-import { G4BrandingService } from '../services/g4-branding-service';
 
 // How long the status bar says that the console was copied.
 const COPIED_MESSAGE_MILLISECONDS = 3000;
+
+// Fallback G4 Hub endpoint when the manifest names no g4Server, matching the rest of the extension.
+const DEFAULT_HUB_URL = 'http://localhost:9944';
 
 // How long manifest.json must stay quiet before the page is sent new data; one save fires several events.
 const MANIFEST_SETTLE_MILLISECONDS = 250;
@@ -33,12 +40,23 @@ const VIEW_TYPE = 'g4-autonomous';
  * one flow per scenario, and the live view of that run.
  *
  * @remarks
- * The run itself belongs to {@link G4AutonomousRunService}, so it keeps going when the tab is closed and
- * a reopened tab shows it again. This command only renders the page from the manifest, relays the page's
- * requests to the service, and forwards the service's changes to the page. Only one tab is open at a
- * time, and a tab left open across an extension-host restart is restored, like the other G4 pages.
+ * The run itself belongs to one of two runners, so it keeps going when the tab is closed and a reopened tab
+ * shows it again: {@link G4AutonomousRunService} starts the harness on this machine, and
+ * {@link G4HubHarnessRunService} asks the G4 Hub to run it there. The page's "Run On" choice picks the runner;
+ * the two never share a run, and only one runs at a time. This command only renders the page from the
+ * manifest, relays the page's requests to the runner of the run, and forwards that runner's changes to the
+ * page. Only one tab is open at a time, and a tab left open across an extension-host restart is restored,
+ * like the other G4 pages.
  */
 export class ShowAutonomousCommand extends CommandBase {
+    /**
+     * The runner whose run the page shows: the last one a run was started on, this machine by default.
+     *
+     * @remarks
+     * Only the active runner's changes reach the page, so a reopened tab and a running view never mix the two.
+     */
+    private _activeRunner: AutonomousRunnerName = 'machine';
+
     /**
      * The open autonomous run tab, if any.
      *
@@ -52,9 +70,14 @@ export class ShowAutonomousCommand extends CommandBase {
      * Creates a new Show Autonomous command instance.
      *
      * @param context - The VS Code extension context.
-     * @param _runService - The owner of the autonomous run.
+     * @param _runService - The owner of a run on this machine.
+     * @param _hubRunService - The owner of a run on the G4 Hub.
      */
-    constructor(context: vscode.ExtensionContext, private readonly _runService: G4AutonomousRunService) {
+    constructor(
+        context: vscode.ExtensionContext,
+        private readonly _runService: G4AutonomousRunService,
+        private readonly _hubRunService: G4HubHarnessRunService
+    ) {
         // Initialize shared command infrastructure from the base class, including context, logger,
         // manifest, and client access.
         super(context);
@@ -159,6 +182,17 @@ export class ShowAutonomousCommand extends CommandBase {
     }
 
     /**
+     * Returns the runner whose run the page shows.
+     *
+     * @returns The local runner or the Hub runner.
+     */
+    private getActiveRunner(): AutonomousRunner {
+        return this._activeRunner === 'hub'
+            ? this._hubRunService
+            : this._runService;
+    }
+
+    /**
      * Builds the page data: whether recording is on, one dropdown choice per manifest recorder, the
      * harnesses with their models and efforts, and the time limit that prefills the run form.
      *
@@ -172,7 +206,7 @@ export class ShowAutonomousCommand extends CommandBase {
      * @param settings - The autonomous run settings resolved from the manifest.
      * @returns The data injected into the page.
      */
-    private static getAutonomousData(manifest: any, recorders: RecorderOptions[], settings: AutonomousSettings): AutonomousPageData {
+    private static getAutonomousData(manifest: any, recorders: RecorderOptions[], settings: AutonomousSettings): AutonomousManifestData {
         return {
             harnessIssues: settings.issues,
             harnesses: settings.harnesses.map((harness) => ({
@@ -245,6 +279,15 @@ export class ShowAutonomousCommand extends CommandBase {
     }
 
     /**
+     * Resolves the G4 Hub a Hub run is sent to: the manifest's g4Server, or the extension's default.
+     *
+     * @returns The Hub base URL.
+     */
+    private static getHubUrl(): string {
+        return Utilities.getG4Endpoint() || DEFAULT_HUB_URL;
+    }
+
+    /**
      * Resolves a run-folder file the page asked to open, refusing anything outside the run folder.
      *
      * @remarks
@@ -256,7 +299,7 @@ export class ShowAutonomousCommand extends CommandBase {
      */
     private getRunFilePath(relativePath: string): string {
         // Without a run or a path there is nothing to open.
-        const runFolder = this._runService.snapshot.state.runFolder;
+        const runFolder = this.getActiveRunner().snapshot.state.runFolder;
         const isRequestValid = runFolder.length > 0 && relativePath.length > 0;
 
         if (!isRequestValid) {
@@ -294,9 +337,9 @@ export class ShowAutonomousCommand extends CommandBase {
      * Handles one message posted from the autonomous run page.
      *
      * @remarks
-     * Relays the page's requests: the snapshot when the page is ready, start and stop to the run service,
-     * the result links (run folder, run files, flows, settings), a fresh read of the manifest, and the
-     * console text for the clipboard. The prompt is never logged.
+     * Relays the page's requests: the snapshot when the page is ready, start and stop to the runner of the
+     * run, the Hub's harness and recorder lists, the result links (run folder, run files, flows, settings), a
+     * fresh read of the manifest, and the console text for the clipboard. The prompt is never logged.
      *
      * @param panel - The tab that posted the message.
      * @param message - The page message.
@@ -308,38 +351,12 @@ export class ShowAutonomousCommand extends CommandBase {
         switch (command) {
             case 'ready':
                 // Show the current or last run in a page that just loaded.
-                await panel.webview.postMessage({ command: 'autonomousSnapshot', snapshot: this._runService.snapshot });
+                await panel.webview.postMessage({ command: 'autonomousSnapshot', snapshot: this.getActiveRunner().snapshot });
                 break;
 
             case 'startAutonomousRun': {
-                // Start the run and tell the page whether it started.
-                const run = message.run ?? {};
-                const recorders: unknown[] = Array.isArray(run.recorders) ? run.recorders : [];
-                const recorderUrls = recorders
-                    .map((recorder) => ShowAutonomousCommand.convertToText(recorder))
-                    .filter((recorderUrl) => recorderUrl.length > 0);
-                const prompt = typeof run.prompt === 'string'
-                    ? run.prompt
-                    : '';
-                const workspaceFolder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '';
-
-                // The time limit is what the user typed: empty means no limit, anything that is not a
-                // number becomes NaN, which the run service refuses with a reason.
-                const timeLimitText = ShowAutonomousCommand.convertToText(run.timeLimit);
-                const timeoutMinutes = timeLimitText === ''
-                    ? 0
-                    : Number(timeLimitText);
-                const issue = await this._runService.startRun({
-                    effort: ShowAutonomousCommand.convertToText(run.reasoningEffort),
-                    harnessName: ShowAutonomousCommand.convertToText(run.harness),
-                    // Only an explicit false runs the harness alone; a page that sends nothing records.
-                    isRecording: run.isRecording !== false,
-                    model: ShowAutonomousCommand.convertToText(run.model),
-                    prompt,
-                    recorders: recorderUrls,
-                    timeoutMinutes,
-                    workspaceFolder
-                });
+                // Start the run on the runner the user picked and tell the page whether it started.
+                const issue = await this.startRun(message.run ?? {});
 
                 // An empty issue means the run started; the page then follows the state changes.
                 await panel.webview.postMessage({ command: 'autonomousStartResult', issue });
@@ -347,13 +364,21 @@ export class ShowAutonomousCommand extends CommandBase {
             }
 
             case 'stopAutonomousRun':
-                // End the agent; the run closes itself and the page hears the outcome.
-                await this._runService.stopRun();
+                // End the run on its runner; the run closes itself and the page hears the outcome.
+                await this.getActiveRunner().stopRun();
                 break;
+
+            case 'refreshHubChoices': {
+                // Read the harnesses and recorders the Hub offers; a Hub that does not answer comes back as an issue.
+                const choices = await G4HubHarnessRunService.getChoices(ShowAutonomousCommand.getHubUrl());
+
+                await panel.webview.postMessage({ choices, command: 'hubChoices' });
+                break;
+            }
 
             case 'openRunFolder': {
                 // Show the run folder in the operating system's file manager.
-                const runFolder = this._runService.snapshot.state.runFolder;
+                const runFolder = this.getActiveRunner().snapshot.state.runFolder;
 
                 if (runFolder.length > 0) {
                     await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(runFolder));
@@ -414,8 +439,8 @@ export class ShowAutonomousCommand extends CommandBase {
      * Wires a tab (new or restored) and renders it from the manifest.
      *
      * @remarks
-     * Owns the tab's lifetime state: the open-tab reference, the page message handler, the run
-     * listener, and the manifest.json watcher, all released when the user closes the tab. Closing the
+     * Owns the tab's lifetime state: the open-tab reference, the page message handler, the listeners of
+     * both runners, and the manifest.json watcher, all released when the user closes the tab. Closing the
      * tab does not stop the run.
      *
      * @param panel - The tab to wire.
@@ -441,10 +466,16 @@ export class ShowAutonomousCommand extends CommandBase {
             settleTimer = setTimeout(onManifestSettled, MANIFEST_SETTLE_MILLISECONDS);
         };
 
-        // Forward every run change to the page while the tab is open.
-        const removeListener = this._runService.addListener((change) => {
+        // Forward the active runner's changes to the page while the tab is open; the other runner's are not its run.
+        const sendRunChange = (runner: AutonomousRunnerName, change: AutonomousRunChange) => {
+            if (runner !== this._activeRunner) {
+                return;
+            }
+
             void panel.webview.postMessage({ change, command: 'autonomousChange' });
-        });
+        };
+        const removeMachineListener = this._runService.addListener((change) => sendRunChange('machine', change));
+        const removeHubListener = this._hubRunService.addListener((change) => sendRunChange('hub', change));
 
         // Watch manifest.json, so a harness or recorder saved while the tab is open reaches the form.
         const manifestUri = Utilities.resolveManifestUri();
@@ -461,7 +492,8 @@ export class ShowAutonomousCommand extends CommandBase {
         // Release the tab state and the watcher when the user closes the tab; the run keeps going.
         panel.onDidDispose(() => {
             clearTimeout(settleTimer);
-            removeListener();
+            removeMachineListener();
+            removeHubListener();
             watcher.dispose();
             this._panel = undefined;
         }, undefined, this.context.subscriptions);
@@ -490,17 +522,20 @@ export class ShowAutonomousCommand extends CommandBase {
      *
      * @remarks
      * Shared by the first render and every refresh, so the page always gets the same shape. The harnesses
-     * and the recording switch come from the given snapshot; the recorders are read from manifest.json on
+     * and the recording switch come from the given snapshot, and the Hub address from the manifest's g4Server; the recorders are read from manifest.json on
      * disk by Utilities.resolveEventsCaptureOptions, which is the same file the snapshot was just read from.
      *
      * @param manifest - The project manifest snapshot.
      * @returns The page data.
      */
     private static readAutonomousData(manifest: any): AutonomousPageData {
-        return ShowAutonomousCommand.getAutonomousData(
+        // Build the manifest's choices, then add the Hub a Hub run is sent to.
+        const data = ShowAutonomousCommand.getAutonomousData(
             manifest,
             Utilities.resolveEventsCaptureOptions(),
             G4AutonomousSettings.resolveAutonomousSettings(manifest));
+
+        return { ...data, hubUrl: ShowAutonomousCommand.getHubUrl() };
     }
 
     /**
@@ -521,6 +556,80 @@ export class ShowAutonomousCommand extends CommandBase {
         await panel.webview.postMessage({
             command: 'autonomousData',
             data: ShowAutonomousCommand.readAutonomousData(manifest)
+        });
+    }
+
+    /**
+     * Starts a run on the runner the page picked, with the values the page sent.
+     *
+     * @remarks
+     * Page messages are untyped, so every field is narrowed here. Only one run runs at a time across both
+     * runners, because both drive a screen; each runner refuses a second run of its own. The page follows the
+     * picked runner from here on. A run on this machine keeps its own checks; a Hub run sends what the user
+     * picked and reports what the Hub refuses.
+     *
+     * @param run - The `run` object of the page's start message.
+     * @returns An empty string when the run started, or why it did not.
+     */
+    private async startRun(run: any): Promise<string> {
+        // Refuse a run while the other runner runs one.
+        const isHubRun = ShowAutonomousCommand.convertToText(run.runOn) === 'hub';
+        const otherRunner: AutonomousRunner = isHubRun
+            ? this._runService
+            : this._hubRunService;
+
+        if (otherRunner.isRunning) {
+            return 'An autonomous run is already running.';
+        }
+
+        // Read the choices both runners take. The time limit is what the user typed: empty means no limit, and
+        // anything that is not a number becomes NaN, which the runner refuses with a reason.
+        const prompt = typeof run.prompt === 'string'
+            ? run.prompt
+            : '';
+        const workspaceFolder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '';
+        const timeLimitText = ShowAutonomousCommand.convertToText(run.timeLimit);
+        const timeoutMinutes = timeLimitText === ''
+            ? 0
+            : Number(timeLimitText);
+        const effort = ShowAutonomousCommand.convertToText(run.reasoningEffort);
+        const harnessName = ShowAutonomousCommand.convertToText(run.harness);
+        const model = ShowAutonomousCommand.convertToText(run.model);
+
+        // From now on the page shows the picked runner's run.
+        this._activeRunner = isHubRun
+            ? 'hub'
+            : 'machine';
+
+        // A Hub run names one registered recorder, or none for a session that records nothing.
+        if (isHubRun) {
+            return this._hubRunService.startRun({
+                effort,
+                harnessName,
+                model,
+                prompt,
+                recorder: ShowAutonomousCommand.convertToText(run.recorder),
+                timeoutMinutes,
+                workspaceFolder
+            });
+        }
+
+        // A run on this machine names the manifest recorders it may record with, by endpoint.
+        const recorders: unknown[] = Array.isArray(run.recorders) ? run.recorders : [];
+        const recorderUrls = recorders
+            .map((recorder) => ShowAutonomousCommand.convertToText(recorder))
+            .filter((recorderUrl) => recorderUrl.length > 0);
+
+        return this._runService.startRun({
+            effort,
+            harnessName,
+            // Only an explicit false runs the harness alone; a page that sends nothing records.
+            isRecording: run.isRecording !== false,
+            model,
+            prompt,
+            recorders: recorderUrls,
+            timeoutMinutes,
+            workspaceFolder
         });
     }
 
@@ -552,9 +661,17 @@ export class ShowAutonomousCommand extends CommandBase {
 // first), and A-Z order decides otherwise.
 
 /**
- * The data the host injects into the autonomous run page through #g4-data.
+ * The data the host injects into the autonomous run page through #g4-data: the manifest's choices and the Hub.
  */
-interface AutonomousPageData {
+interface AutonomousPageData extends AutonomousManifestData {
+    /** The G4 Hub a Hub run is sent to, shown beside the "Run On" choice. */
+    hubUrl: string;
+}
+
+/**
+ * The page data read from the manifest alone: its harnesses, recorders, recording switch, and time limit.
+ */
+interface AutonomousManifestData {
     /** Why harness entries of the manifest were left out; shown on the page. */
     harnessIssues: string[];
 
@@ -587,7 +704,7 @@ interface AutonomousHarnessChoice {
     /** The unique harness name, sent back when the user starts a run. */
     name: string;
 
-    /** The tool: claude, codex, or opencode. */
+    /** The tool: claude, codex, hermes, or opencode. */
     type: string;
 }
 
@@ -607,3 +724,9 @@ interface AutonomousRecorderChoice {
     /** The recorder endpoint, `<schema>://<host>:<port>`; the page reports picked recorders by it. */
     value: string;
 }
+
+/** The run owner the page talks to: what both runners offer alike. */
+type AutonomousRunner = Pick<G4AutonomousRunService, 'addListener' | 'isRunning' | 'snapshot' | 'stopRun'>;
+
+/** Where a run runs: on this machine (the local runner) or on the G4 Hub (the Hub runner). */
+type AutonomousRunnerName = 'hub' | 'machine';

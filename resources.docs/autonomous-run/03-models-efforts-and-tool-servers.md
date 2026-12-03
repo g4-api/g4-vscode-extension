@@ -58,6 +58,7 @@ G4 turns your model and effort into command-line options. The prompt is never pa
 | --- | --- | --- | --- |
 | Claude Code | `--print --output-format stream-json --verbose --add-dir <run folder>` | `--model <model>` | `--effort <effort>` |
 | Codex | `exec --json --skip-git-repo-check -C <run folder> -o <run folder>\final-message.md -` | `-m <model>` | `-c model_reasoning_effort=<effort>` |
+| Hermes | `chat --query-file - --format stream-json --yolo --in <run folder>` | `-m <model>` | `--reasoning <effort>` |
 | OpenCode | `run --format json --dir <run folder>` | `--model <model>` | `--variant <effort>` |
 
 Your **Extra Arguments** come first, then the arguments in the table. An empty model or effort leaves the option out.
@@ -83,6 +84,7 @@ Here is how each tool is checked:
 | --- | --- |
 | Claude Code | At start, Claude reports its tool servers and their status. A required server counts only when its status is `connected`. Names are compared without regard to case |
 | Codex | Nothing. Codex does not report its tools, so the run is only announced |
+| Hermes | Nothing. Hermes names only its model at the start |
 | OpenCode | Nothing, for the same reason |
 
 When a required server is missing in a Claude Code run, G4 stops the agent before it can work blind. The run ends as **failed** and the message names the server and its status, for example `"g4-uia-recorder" (failed)`. A server the agent does not have at all is reported as `not configured`.
@@ -97,7 +99,7 @@ The first line in the run console tells you what the agent started with. For Cla
 Agent ready: 48 tools, 36 skills. Tool servers: g4 connected, g4-uia-recorder failed.
 ```
 
-For a tool that does not report its tools, the line reads `Agent ready. This harness does not report its tools.` If you listed required servers, it adds `The required tool servers (...) cannot be checked.`
+For a tool that does not report its tools, the line reads `Agent ready. This harness does not report its tools.` A Hermes run names its model first, for example `Agent ready: model nvidia/nemotron-3-ultra-550b-a55b. This harness does not report its tools.` If you listed required servers, it adds `The required tool servers (...) cannot be checked.`
 
 ---
 
@@ -106,7 +108,7 @@ For a tool that does not report its tools, the line reads `Agent ready. This har
 - [ ] The run form offers your models and efforts, and the first of each is selected
 - [ ] You can name the command-line option each tool uses for the model and the effort
 - [ ] For a Claude Code harness, **Required Tool Servers** lists the servers your run needs
-- [ ] You know that Codex and OpenCode runs do not check required servers
+- [ ] You know that Codex, Hermes, and OpenCode runs do not check required servers
 
 ---
 

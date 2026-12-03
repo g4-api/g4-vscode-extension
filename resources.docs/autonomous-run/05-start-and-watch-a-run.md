@@ -15,6 +15,7 @@ In this module, you will:
 - Use the console and its tools
 - Stop a run, or let it finish
 - Read the result view
+- Run the agent on the G4 Hub instead of this machine
 
 ---
 
@@ -112,12 +113,50 @@ In a harness-only session (**Record Scenarios** off), both views have no scenari
 
 ---
 
+## Step 6: Run on the Hub
+
+The **Run On** field at the top of the form decides where the agent runs. **This machine** starts a harness from your `manifest.json`, as in the steps above. **Hub** asks the G4 Hub to run the agent on the Hub machine. Use it when the screen to record belongs to another machine and you reach that machine only through the Hub.
+
+1. In **Run On**, choose **Hub**. The hint shows the Hub address from your `manifest.json`.
+2. Wait until the form reads the Hub's lists. The **Harness** list shows the harnesses configured in the Hub settings (`G4:Harnesses`), and the **Recorder** list shows the recorders registered on the Hub.
+3. Pick a **Recorder**, or **None (harness only)** for a session that records nothing.
+4. Pick the harness, the model, the effort, and the time limit, and write the prompt.
+5. Click **Start**.
+
+The Hub runs the agent and streams its steps back. The console and the running view work as for a run on this machine, and the **Harness** fact reads, for example, `claude (Hub)`. The first console line names the Hub's run, for example `Run run-1 started with harness 'claude'.`, and each recording the agent stops adds a line such as `Recording rec-1 stopped; its flow is kept for the result.`
+
+The Hub checks the request itself. When it refuses, the form comes back with a red notice that says why:
+
+| Hub answer | Notice |
+| --- | --- |
+| 400 | `The G4 Hub refused the run: ...`, for example when the prompt is empty or the recorder is not registered |
+| 404 | `The G4 Hub does not offer this harness: ...` |
+| 409 | `The recorder already serves another run: ...` |
+
+**Stop** asks the Hub to stop the run. The Hub ends the agent, stops an open recording, and still sends the result with every flow. When the Hub does not answer the stop, the extension closes the connection, which also stops the run on the Hub, but then no flows come back.
+
+The Hub keeps nothing after a run, so the extension saves the result in a new run folder under your runs folder:
+
+| File | What it holds |
+| --- | --- |
+| `brief.md` | The prompt as it was sent. The Hub wraps it in its own brief |
+| `events.jsonl` | Every event the Hub sent, one JSON line each |
+| `scenarios/NN-<recording id>/flow.json` | One flow per recording the agent stopped, in stop order |
+| `scenarios.json` | One scenario per recording. An empty recording is listed as `empty` and has no flow |
+| `final-message.md` | The agent's final answer, when it gave one |
+| `run.json` | The state of the run, the Hub's run id, status, and errors, and the scenario totals |
+
+> **📝 Note:** The token from your `manifest.json` goes to the Hub only for a run with a recorder, inside the recording settings. The agent on the Hub never sees it, and the run folder never holds it.
+
+---
+
 ## ✔ Check your work
 
 - [ ] You started a run and saw the running view with its status line
 - [ ] The scenario list filled in as the agent planned and recorded
 - [ ] You used at least one console button
 - [ ] The run ended and the result view shows an outcome and your scenarios
+- [ ] You know how to send a run to the Hub, and where its flows are saved
 
 ---
 

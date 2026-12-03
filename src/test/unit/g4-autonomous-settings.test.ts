@@ -97,7 +97,7 @@ describe('G4AutonomousSettings', () => {
         assert.deepEqual(settings.harnesses.map((harness) => [harness.name, harness.type]), [['Twice', 'opencode']]);
         assert.deepEqual(settings.issues, [
             'Harness 1 is not an object and was skipped.',
-            'Harness 2 has an unknown type "gemini"; use claude, codex, or opencode.',
+            'Harness 2 has an unknown type "gemini"; use claude, codex, hermes, or opencode.',
             'Harness "No executable" has no executable and was skipped.',
             'Harness "Twice" is listed more than once; only the first entry is used.'
         ]);

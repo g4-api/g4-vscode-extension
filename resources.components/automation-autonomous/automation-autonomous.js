@@ -1,10 +1,12 @@
 /*
  * G4(TM) Autonomous Run component.
  *
- * Starts and follows an autonomous exploratory run: an agent (Claude Code, Codex, or OpenCode, in a
- * sandbox partition or on this machine) explores the application and records each scenario it is asked
- * for as its own G4 flow, starting and stopping the recorders itself. The page opens a dialog over the
- * tab with the run form (recorders, harness, model, reasoning effort, prompt); Start turns the dialog
+ * Starts and follows an autonomous exploratory run: an agent (Claude Code, Codex, Hermes, or OpenCode, in a
+ * sandbox partition, on this machine, or on the G4 Hub) explores the application and records each scenario it
+ * is asked for as its own G4 flow, starting and stopping the recorders itself. The page opens a dialog over the
+ * tab with the run form (where the run runs, recorders, harness, model, reasoning effort, prompt). "Run On"
+ * picks the runner: this machine offers the harnesses and recorders of manifest.json, and the Hub offers the
+ * harnesses and registered recorders it lists itself (read when the Hub is picked or refreshed). Start turns the dialog
  * into the running view (the agent and the application joined by a pulsing wire, the agent's latest
  * step, the time used against the time limit, the scenarios as the agent records them beside the console that streams
  * the agent's steps, Stop), and the end of the run turns it into the result view (the outcome, every
@@ -16,18 +18,21 @@
  * follows manifest.json: the host sends new data when the file changes or the user presses refresh.
  *
  * Host contract (show-autonomous.ts):
- * - Injected #g4-data: { harnessIssues: string[], harnesses: [{ name, type, isSandbox, models, efforts }],
+ * - Injected #g4-data: { harnessIssues: string[], harnesses: [{ name, type, isSandbox, models, efforts }], hubUrl,
  *   isRecordingEnabled, recorders: [{ value, text, hint, isPicked }], timeoutMinutes (0 = no limit) }.
  * - Webview → host: { command: 'ready' },
- *                   { command: 'startAutonomousRun', run: { harness, isRecording, model, prompt, reasoningEffort, recorders,
- *                     timeLimit } } (isRecording false runs the harness only, with no recorders),
- *                   { command: 'stopAutonomousRun' },
+ *                   { command: 'startAutonomousRun', run: { harness, isRecording, model, prompt, reasoningEffort, recorder,
+ *                     recorders, runOn, timeLimit } } (runOn 'machine' or 'hub'; on this machine isRecording false runs
+ *                     the harness only, with no recorders; on the Hub recorder names one registered recorder, '' for none),
+ *                   { command: 'stopAutonomousRun' }, { command: 'refreshHubChoices' },
  *                   { command: 'openRunFolder' }, { command: 'openRunFile', path }, { command: 'openFlow', path },
  *                   { command: 'openSettings' }, { command: 'refreshAutonomousData' },
  *                   { command: 'copyConsoleText', text }
  * - Host → webview: { command: 'autonomousSnapshot', snapshot: { state, events, scenarios } },
  *                   { command: 'autonomousData', data } (the #g4-data shape, re-read from manifest.json),
  *                   { command: 'autonomousStartResult', issue },
+ *                   { command: 'hubChoices', choices: { harnesses: [{ name, type, models, efforts }],
+ *                     recorders: [{ name, kind, baseUrl }], issue } },
  *                   { command: 'autonomousChange', change: { kind: 'state' | 'event' | 'scenarios', ... } }
  */
 
@@ -81,6 +86,12 @@ const NO_TIME_LIMIT_TEXT = 'no limit';
 // Text of the Recorders fact of a harness-only session, which records nothing.
 const NO_RECORDERS_TEXT = 'None (harness only)';
 
+// Value of the "Run On" choice that sends the run to the Hub; the other value, 'machine', runs it here.
+const HUB_RUNNER = 'hub';
+
+// Value of the "Run On" choice that starts the harness on this machine.
+const MACHINE_RUNNER = 'machine';
+
 // Display text of the reasoning effort values the harnesses use.
 const EFFORT_TEXTS = {
     high: 'High',
@@ -120,7 +131,9 @@ globalThis.INJECTED = readInjectedData();
 //   the running view, and the result view; null while the dialog is closed.
 // - run: the host's latest run snapshot (state, events, scenarios); its phase decides the view.
 // - isStartPending: Start was sent and the host has not answered yet.
-// - isRefreshPending: the harness refresh was sent and the host has not answered yet.
+// - isRefreshPending: the harness refresh (manifest or Hub) was sent and the host has not answered yet.
+// - hub: what the Hub offers a Hub run (harnesses, registered recorders) and why it offers nothing; isLoaded
+//   stays false until the Hub answered once, so the form reads the Hub the first time it is picked.
 // - elapsedTimer: the timer of the running view's clock; null while the running view is not shown.
 // - console: whether the console wraps its lines and when the user last cleared it, for which run (all
 //   remembered in the webview state), and whether it follows the newest line (off while the user scrolls up).
@@ -128,6 +141,12 @@ globalThis.STATE = {
     console: { ...readViewState().console, isFollowing: true },
     elapsedTimer: null,
     form: newForm(),
+    hub: {
+        harnesses: [],
+        isLoaded: false,
+        issue: '',
+        recorders: []
+    },
     isRefreshPending: false,
     isStartPending: false,
     modal: null,
@@ -212,13 +231,14 @@ function clearConsole() {
  * data says otherwise, so the form still renders and explains why Start is off.
  *
  * @param {unknown} data - The data as the host sent it.
- * @returns {{ harnessIssues: string[], harnesses: object[], isRecordingEnabled: boolean, recorders: object[] }}
- *     The page data.
+ * @returns {{ harnessIssues: string[], harnesses: object[], hubUrl: string, isRecordingEnabled: boolean,
+ *     recorders: object[] }} The page data.
  */
 function convertFromAutonomousData(data) {
     return {
         harnessIssues: Array.isArray(data?.harnessIssues) ? data.harnessIssues : [],
         harnesses: Array.isArray(data?.harnesses) ? data.harnesses : [],
+        hubUrl: typeof data?.hubUrl === 'string' ? data.hubUrl : '',
         isRecordingEnabled: data?.isRecordingEnabled !== false,
         recorders: Array.isArray(data?.recorders) ? data.recorders : [],
         timeoutMinutes: getTimeoutMinutes(data?.timeoutMinutes)
@@ -468,19 +488,92 @@ function getFactMarkup(name, value, testId) {
 }
 
 /**
+ * Returns the harness, model, and effort that fit a harness list, keeping the form's while they exist.
+ *
+ * @remarks
+ * Compute-only. A harness that is gone falls back to the first one, and a model or effort the harness does not
+ * offer falls back to its first; a harness without models or efforts leaves them to the harness. Shared by the
+ * manifest refresh, the Hub's lists, and a change of "Run On".
+ *
+ * @param {{ name: string, models?: string[], efforts?: string[] }[]} harnesses - The harnesses on offer.
+ * @param {{ harness: string, model: string, reasoningEffort: string }} form - The current form values.
+ * @returns {{ harness: string, model: string, reasoningEffort: string }} The fitted values.
+ */
+function getFittedHarnessFields(harnesses, form) {
+    // Keep the harness, its model, and its effort while they exist; otherwise take the first.
+    const harness = harnesses.find((choice) => choice.name === form.harness) ?? harnesses[0];
+    const models = harness?.models ?? [];
+    const efforts = harness?.efforts ?? [];
+    const model = models.includes(form.model)
+        ? form.model
+        : models[0] ?? '';
+    const reasoningEffort = efforts.includes(form.reasoningEffort)
+        ? form.reasoningEffort
+        : efforts[0] ?? '';
+
+    return {
+        harness: harness?.name ?? '',
+        model,
+        reasoningEffort
+    };
+}
+
+/**
  * Returns the run form markup, filled from the current form values.
  *
  * @remarks
  * Compute-only over the page state. The controls carry data-name (the form value they edit), so
- * one delegated g4-input listener on the dialog keeps the state current. The model and effort
- * choices come from the picked harness.
+ * one delegated g4-input listener on the dialog keeps the state current. "Run On" decides the rest:
+ * this machine offers the Record Scenarios switch and the manifest's recorders, and the Hub offers one
+ * of its registered recorders (or none). The harness choices come from the picked runner, and the
+ * model and effort choices from the picked harness.
  *
  * @returns {string} The form markup.
  */
 function getFormMarkup() {
-    const { form } = globalThis.STATE;
-    const { harnesses, isRecordingEnabled, recorders } = globalThis.INJECTED;
+    const { form, hub } = globalThis.STATE;
+    const { hubUrl, isRecordingEnabled, recorders } = globalThis.INJECTED;
+    const isHubRun = form.runOn === HUB_RUNNER;
+    const harnesses = getHarnessList();
     const harness = getHarness(form.harness);
+
+    // Names where a harness runs, for its choice hint: the Hub, its sandbox partition, or this machine.
+    const getHarnessPlaceText = (choice) => {
+        if (isHubRun) {
+            return 'Hub';
+        }
+
+        return choice.isSandbox
+            ? 'sandbox partition'
+            : 'this machine';
+    };
+
+    // Explains the picked harness under its field, or how to get one when the runner offers none.
+    const getHarnessHint = () => {
+        if (isHubRun && harness) {
+            return `Runs on the Hub machine at ${hubUrl}.`;
+        }
+
+        if (isHubRun) {
+            return hub.isLoaded
+                ? 'The Hub offers no harness. Add one under G4:Harnesses in the Hub settings, then refresh.'
+                : 'Reading the harnesses from the Hub…';
+        }
+
+        if (!harness) {
+            return 'Add a harness in the Settings Editor, save it, then refresh.';
+        }
+
+        return harness.isSandbox
+            ? 'Runs inside its sandbox partition.'
+            : 'Runs on this machine with your own login.';
+    };
+
+    // Where the run runs: here, or on the Hub the manifest names.
+    const runOnChoices = [
+        { value: MACHINE_RUNNER, text: 'This machine', hint: 'Harnesses and recorders from manifest.json' },
+        { value: HUB_RUNNER, text: 'Hub', hint: hubUrl }
+    ];
 
     // The dropdown lists every recorder from the manifest; the picked ones start switched on.
     const recorderChoices = recorders.map(({ value, text, hint }) => ({ value, text, hint }));
@@ -492,10 +585,13 @@ function getFormMarkup() {
     const recordingCheckedAttribute = form.isRecording
         ? 'checked'
         : '';
-    const introText = form.isRecording
+    const machineIntroText = form.isRecording
         ? 'Pick the recorders, the agent that explores, and tell it which scenarios to record. The agent starts and stops the recorders itself, once per scenario.'
         : 'Pick the agent and tell it what to do. Nothing is recorded: the agent works on your prompt with the screen tools of its workspace.';
-    const recordersFieldMarkup = form.isRecording
+    const introText = isHubRun
+        ? 'Pick a harness and a recorder of the Hub, and tell the agent what to do. The Hub runs the agent on its machine, records through the recorder, and sends every flow back to a run folder here.'
+        : machineIntroText;
+    const recordingFieldsMarkup = form.isRecording
         ? `
             <g4-field hint="Recorders from manifest.json. Switch on the ones the agent may record with."
                       label="Recorders"
@@ -509,24 +605,46 @@ function getFormMarkup() {
             </g4-field>
 `
         : '';
+    const machineRecordingMarkup = `
+            <g4-toggle data-name="isRecording"
+                       ${recordingCheckedAttribute}
+                       hint="Off runs the agent only, with no recorders and no flows."
+                       label="Record Scenarios"
+                       test-id="autonomous-record-scenarios-toggle"></g4-toggle>
+${recordingFieldsMarkup}`;
+
+    // A Hub run records with one recorder the Hub has registered, or with none for a session that records nothing.
+    const hubRecorderChoices = [
+        { value: '', text: NO_RECORDERS_TEXT, hint: 'Runs the agent only; nothing is recorded' },
+        ...hub.recorders.map((recorder) => ({ value: recorder.name, text: recorder.name, hint: `${recorder.kind}, ${recorder.baseUrl}` }))
+    ];
+    const hubRecordingMarkup = `
+            <g4-field hint="Recorders registered on the Hub. The agent starts and stops this recorder itself, once per scenario."
+                      label="Recorder"
+                      test-id="autonomous-hub-recorder-field">
+                <g4-select data-name="recorder"
+                           choices="${getEscapedText(hubRecorderChoices)}"
+                           test-id="autonomous-hub-recorder-select"
+                           value="${getEscapedText(form.recorder ?? '')}"></g4-select>
+            </g4-field>
+`;
+    const recordingMarkup = isHubRun
+        ? hubRecordingMarkup
+        : machineRecordingMarkup;
 
     // Each harness says where it runs; models and efforts follow the picked harness.
     const harnessChoices = harnesses.map((choice) => {
-        const choicePlaceText = choice.isSandbox
-            ? 'sandbox partition'
-            : 'this machine';
+        const choicePlaceText = getHarnessPlaceText(choice);
 
         return { value: choice.name, text: choice.name, hint: `${choice.type}, ${choicePlaceText}` };
     });
     const harnessDisabledAttribute = harnesses.length === 0
         ? 'disabled'
         : '';
-    const placeText = harness?.isSandbox
-        ? 'Runs inside its sandbox partition.'
-        : 'Runs on this machine with your own login.';
-    const harnessHint = harness
-        ? placeText
-        : 'Add a harness in the Settings Editor, save it, then refresh.';
+    const harnessHint = getHarnessHint();
+    const refreshTitle = isHubRun
+        ? 'Read the harnesses and recorders again from the Hub'
+        : 'Read the harnesses and recorders again from manifest.json';
 
     // The refresh button turns while the host re-reads the manifest, and takes no second press.
     const refreshBusyClass = globalThis.STATE.isRefreshPending
@@ -543,12 +661,15 @@ function getFormMarkup() {
 
             <g4-notice-list test-id="autonomous-form-notice"></g4-notice-list>
 
-            <g4-toggle data-name="isRecording"
-                       ${recordingCheckedAttribute}
-                       hint="Off runs the agent only, with no recorders and no flows."
-                       label="Record Scenarios"
-                       test-id="autonomous-record-scenarios-toggle"></g4-toggle>
-${recordersFieldMarkup}
+            <g4-field hint="Where the agent runs: here, or on the Hub machine."
+                      label="Run On"
+                      test-id="autonomous-run-on-field">
+                <g4-select data-name="runOn"
+                           choices="${getEscapedText(runOnChoices)}"
+                           test-id="autonomous-run-on-select"
+                           value="${getEscapedText(form.runOn)}"></g4-select>
+            </g4-field>
+${recordingMarkup}
             <g4-field hint="${getEscapedText(harnessHint)}"
                       label="Harness"
                       test-id="autonomous-harness-field">
@@ -560,7 +681,7 @@ ${recordersFieldMarkup}
                                value="${getEscapedText(form.harness)}"></g4-select>
                     <button type="button"
                             class="autonomous__icon-button${refreshBusyClass}"
-                            title="Read the harnesses and recorders again from manifest.json"
+                            title="${getEscapedText(refreshTitle)}"
                             data-action="refresh-harnesses"
                             data-test-id="refresh-autonomous-harnesses-button"
                             aria-label="Refresh harnesses and recorders"
@@ -632,14 +753,28 @@ ${recordersFieldMarkup}
 }
 
 /**
- * Finds a harness of the injected data by name.
+ * Finds a harness of the picked runner by name.
  *
  * @param {string} name - The harness name.
- * @returns {{ name: string, type: string, isSandbox: boolean, models: string[], efforts: string[] } | undefined}
+ * @returns {{ name: string, type: string, isSandbox?: boolean, models: string[], efforts: string[] } | undefined}
  *     The harness, or undefined.
  */
 function getHarness(name) {
-    return globalThis.INJECTED.harnesses.find((harness) => harness.name === name);
+    return getHarnessList().find((harness) => harness.name === name);
+}
+
+/**
+ * Returns the harnesses of the picked runner: the Hub's list for a Hub run, the manifest's otherwise.
+ *
+ * @remarks
+ * Compute-only over the page state.
+ *
+ * @returns {{ name: string, type: string, models: string[], efforts: string[] }[]} The harnesses.
+ */
+function getHarnessList() {
+    return globalThis.STATE.form.runOn === HUB_RUNNER
+        ? globalThis.STATE.hub.harnesses
+        : globalThis.INJECTED.harnesses;
 }
 
 /**
@@ -693,7 +828,8 @@ function getModelChoices(harness) {
  *
  * @remarks
  * Compute-only. A harness that is gone falls back to the first one, and a model or effort the harness no
- * longer offers falls back to its first. Recorders stay switched as the user left them; a recorder that
+ * longer offers falls back to its first; a Hub run keeps its harness, since the manifest does not list the
+ * Hub's. Recorders stay switched as the user left them; a recorder that
  * is new in the manifest starts as the manifest says. The time limit follows the manifest only when the
  * manifest's limit changed, so a limit typed for this run survives a refresh. The prompt is never touched.
  *
@@ -706,16 +842,10 @@ function getModelChoices(harness) {
  *     The fitted form values.
  */
 function getReconciledForm(form, previousData, data) {
-    // Keep the harness, its model, and its effort while they exist; otherwise take the first.
-    const harness = data.harnesses.find((choice) => choice.name === form.harness) ?? data.harnesses[0];
-    const models = harness?.models ?? [];
-    const efforts = harness?.efforts ?? [];
-    const model = models.includes(form.model)
-        ? form.model
-        : models[0] ?? '';
-    const reasoningEffort = efforts.includes(form.reasoningEffort)
-        ? form.reasoningEffort
-        : efforts[0] ?? '';
+    // Fit the harness, its model, and its effort to the manifest; a Hub run keeps the Hub's choices.
+    const harnessFields = form.runOn === HUB_RUNNER
+        ? { harness: form.harness, model: form.model, reasoningEffort: form.reasoningEffort }
+        : getFittedHarnessFields(data.harnesses, form);
 
     // Keep the user's recorder switches, and switch on a new recorder the manifest enables.
     const recorderValues = new Set(data.recorders.map((recorder) => recorder.value));
@@ -734,9 +864,7 @@ function getReconciledForm(form, previousData, data) {
 
     return {
         ...form,
-        harness: harness?.name ?? '',
-        model,
-        reasoningEffort,
+        ...harnessFields,
         recorders: [...keptRecorders, ...addedRecorders],
         timeLimit
     };
@@ -937,16 +1065,31 @@ function getScenarioListMarkup(scenarios, emptyText) {
  *
  * @remarks
  * Compute-only over the page state. The reasons are checked in the order the user fixes them:
- * settings first, then the form from top to bottom. The host checks again before it starts.
+ * settings first, then the form from top to bottom. The host checks again before it starts. A Hub
+ * run needs only a harness of the Hub and a readable time limit: the Hub checks the rest (the
+ * prompt and the recorder) and its refusal comes back as a notice.
  *
  * @returns {string} The reason shown beside Start, or ''.
  */
 function getStartIssue() {
-    const { form, isStartPending } = globalThis.STATE;
+    const { form, hub, isStartPending } = globalThis.STATE;
     const { harnesses, isRecordingEnabled, recorders } = globalThis.INJECTED;
 
     if (isStartPending) {
         return 'Starting…';
+    }
+
+    // A Hub run waits for the Hub's list, and the run route names one of its harnesses.
+    if (form.runOn === HUB_RUNNER) {
+        if (!hub.isLoaded) {
+            return 'Reading the harnesses from the Hub…';
+        }
+
+        if (hub.harnesses.length === 0) {
+            return 'The Hub offers no harness.';
+        }
+
+        return getTimeLimitIssue(form.timeLimit);
     }
 
     // Only a recording run needs recording on and a recorder; a harness-only session needs neither.
@@ -970,16 +1113,7 @@ function getStartIssue() {
         return 'Write a prompt for the agent.';
     }
 
-    // A time limit is empty or 0 (no limit), or a positive number of minutes.
-    const timeLimitText = form.timeLimit.trim();
-    const timeLimit = Number(timeLimitText);
-    const isTimeLimitValid = timeLimitText === '' || (Number.isFinite(timeLimit) && timeLimit >= 0);
-
-    if (!isTimeLimitValid) {
-        return 'Enter a time limit in minutes, or 0 or nothing for no limit.';
-    }
-
-    return '';
+    return getTimeLimitIssue(form.timeLimit);
 }
 
 /**
@@ -1036,6 +1170,27 @@ function getTimeFactMarkup() {
                     <span class="autonomous__time-meter-fill" data-part="time-meter-fill"></span>
                 </dd>
             </div>`;
+}
+
+/**
+ * Returns why the typed time limit cannot be sent, or '' when it can.
+ *
+ * @remarks
+ * Compute-only. A time limit is empty or 0 (no limit), or a positive number of minutes; both runners take
+ * the same box.
+ *
+ * @param {string} timeLimit - What the user typed.
+ * @returns {string} The reason, or ''.
+ */
+function getTimeLimitIssue(timeLimit) {
+    const timeLimitText = timeLimit.trim();
+    const timeLimitValue = Number(timeLimitText);
+    const isNumberValid = Number.isFinite(timeLimitValue) && timeLimitValue >= 0;
+    const isTimeLimitValid = timeLimitText === '' || isNumberValid;
+
+    return isTimeLimitValid
+        ? ''
+        : 'Enter a time limit in minutes, or 0 or nothing for no limit.';
 }
 
 /**
@@ -1140,11 +1295,12 @@ function getVisibleEvents(run, consoleState) {
 }
 
 /**
- * Creates the starting form values: a recording run with the recorders enabled in the manifest, the first
- * harness with its first model and effort, and the manifest's time limit.
+ * Creates the starting form values: a recording run on this machine with the recorders enabled in the
+ * manifest, the first harness with its first model and effort, and the manifest's time limit. The Hub
+ * recorder is null until the Hub's list arrives, which then picks its first recorder.
  *
  * @returns {{ harness: string, isRecording: boolean, model: string, prompt: string, reasoningEffort: string,
- *     recorders: string[], timeLimit: string }} The form values.
+ *     recorder: string | null, recorders: string[], runOn: string, timeLimit: string }} The form values.
  */
 function newForm() {
     const harness = globalThis.INJECTED.harnesses[0];
@@ -1155,9 +1311,11 @@ function newForm() {
         model: harness?.models?.[0] ?? '',
         prompt: '',
         reasoningEffort: harness?.efforts?.[0] ?? '',
+        recorder: null,
         recorders: globalThis.INJECTED.recorders
             .filter((recorder) => recorder.isPicked)
             .map((recorder) => recorder.value),
+        runOn: MACHINE_RUNNER,
         timeLimit: getTimeLimitText(globalThis.INJECTED.timeoutMinutes)
     };
 }
@@ -1208,7 +1366,13 @@ function onDialogClick(event) {
             break;
 
         case 'refresh-harnesses':
-            requestAutonomousData();
+            // Each runner refreshes its own source: the Hub's lists, or manifest.json.
+            if (globalThis.STATE.form.runOn === HUB_RUNNER) {
+                requestHubChoices();
+            } else {
+                requestAutonomousData();
+            }
+
             break;
 
         case 'clear-console':
@@ -1252,8 +1416,9 @@ function onDialogClose() {
  * Keeps the form state current as the user edits a control, and re-checks Start.
  *
  * @remarks
- * Picking another harness resets the model and the effort to that harness's first choices and draws
- * the form again, since their choices change.
+ * Picking another runner fits the harness to that runner's list, and picking another harness resets
+ * the model and the effort to that harness's first choices; both draw the form again, since the
+ * choices change.
  *
  * @param {CustomEvent<{ value: unknown }>} event - g4-input from a control with data-name.
  */
@@ -1272,6 +1437,13 @@ function onDialogInput(event) {
     // Switching Record Scenarios shows or hides the recorders, so the form is drawn again.
     if (name === 'isRecording') {
         form.isRecording = event.detail.value === true;
+        showForm();
+        return;
+    }
+
+    // Another runner brings its own harnesses; the Hub's are read the first time its form shows.
+    if (name === 'runOn') {
+        Object.assign(form, getFittedHarnessFields(getHarnessList(), form));
         showForm();
         return;
     }
@@ -1334,6 +1506,11 @@ function onHostMessage(event) {
             // A console the user cleared during this run replays only the lines that came after the clear.
             const snapshot = message.snapshot ?? globalThis.STATE.run;
 
+            // A New Run after a Hub run starts on the Hub again.
+            if (snapshot.state?.isHub === true) {
+                globalThis.STATE.form.runOn = HUB_RUNNER;
+            }
+
             globalThis.STATE.run = { ...snapshot, events: getVisibleEvents(snapshot, globalThis.STATE.console) };
             showRunView();
             break;
@@ -1356,6 +1533,11 @@ function onHostMessage(event) {
 
         case 'autonomousChange':
             updateRun(message.change ?? {});
+            break;
+
+        case 'hubChoices':
+            // The Hub listed its harnesses and recorders, or the reason it did not.
+            updateHubChoices(message.choices);
             break;
 
         default:
@@ -1446,6 +1628,27 @@ function requestAutonomousData() {
 }
 
 /**
+ * Asks the host to read the Hub's harnesses and registered recorders, for a Hub run.
+ *
+ * @remarks
+ * The refresh button turns until the host answers with hubChoices; outside VS Code there is no host, so
+ * nothing is asked.
+ */
+function requestHubChoices() {
+    // One request at a time, and only inside VS Code, where a host can answer.
+    const isRefreshBlocked = !globalThis.VSCODE || globalThis.STATE.isRefreshPending;
+
+    if (isRefreshBlocked) {
+        return;
+    }
+
+    // Show the refresh as busy, then ask.
+    globalThis.STATE.isRefreshPending = true;
+    updateRefreshButton();
+    sendHostMessage({ command: 'refreshHubChoices' });
+}
+
+/**
  * Remembers the console choices in the webview state, so a reloaded tab shows the console as it was left.
  */
 function saveViewState() {
@@ -1510,7 +1713,8 @@ function showDialog() {
  * Rebuilt from the page state every time, so the values survive the other views. The notices
  * explain a form that cannot start (recording off, no recorders, no harness, harness entries left
  * out of the settings). The recording notices show only while Record Scenarios is on, since a
- * harness-only session needs no recorder.
+ * harness-only session needs no recorder. A Hub run shows the Hub's own problems instead, and the
+ * first Hub form asks the host for the Hub's lists.
  *
  * @param {{ text: string, tone: string, testId: string } | null} [statusNotice] - A one-time notice,
  *     for example why the host refused to start.
@@ -1536,6 +1740,33 @@ function showForm(statusNotice = null) {
         notices.push(statusNotice);
     }
 
+    // A Hub run shows only the Hub's problems, and reads the Hub's lists the first time its form shows.
+    if (globalThis.STATE.form.runOn === HUB_RUNNER) {
+        const { hub } = globalThis.STATE;
+        const isHubEmpty = hub.isLoaded && hub.issue === '' && hub.harnesses.length === 0;
+
+        if (hub.issue !== '') {
+            notices.push({ text: hub.issue, tone: 'error', testId: 'autonomous-hub-issue-notice' });
+        }
+
+        if (isHubEmpty) {
+            notices.push({
+                text: 'The Hub offers no harness. Add Claude Code, Codex, Hermes, or OpenCode under G4:Harnesses in the Hub settings, then refresh.',
+                tone: 'error',
+                testId: 'autonomous-hub-no-harness-notice'
+            });
+        }
+
+        view.querySelector('g4-notice-list').notices = notices;
+        updateStartButton();
+
+        if (!hub.isLoaded) {
+            requestHubChoices();
+        }
+
+        return;
+    }
+
     if (isRecording && !isRecordingEnabled) {
         notices.push({
             text: 'Recording is turned off. Turn on Recorders in the Settings Editor, or switch off Record Scenarios to run the agent only.',
@@ -1558,7 +1789,7 @@ function showForm(statusNotice = null) {
 
     if (harnesses.length === 0) {
         notices.push({
-            text: 'No harness is configured. Add Claude Code, Codex, or OpenCode under Autonomous Runs in the Settings Editor.',
+            text: 'No harness is configured. Add Claude Code, Codex, Hermes, or OpenCode under Autonomous Runs in the Settings Editor.',
             tone: 'error',
             testId: 'autonomous-no-harness-notice',
             action: settingsAction
@@ -1637,7 +1868,8 @@ function showRunning() {
     const content = document.getElementById('autonomous-running-template').content.cloneNode(true);
     const recorderNames = Array.isArray(state.recorderNames) ? state.recorderNames : [];
     const recordersElement = content.querySelector('[data-part="recorders"]');
-    const harnessPlace = state.isSandbox ? 'sandbox' : 'this machine';
+    const machinePlace = state.isSandbox ? 'sandbox' : 'this machine';
+    const harnessPlace = state.isHub === true ? 'Hub' : machinePlace;
     const harnessName = typeof state.harnessName === 'string'
         ? state.harnessName
         : '';
@@ -1749,9 +1981,11 @@ function startRun() {
             model: form.model,
             prompt: form.prompt,
             reasoningEffort: form.reasoningEffort,
+            recorder: form.recorder ?? '',
             recorders: form.isRecording
                 ? [...form.recorders]
                 : [],
+            runOn: form.runOn,
             timeLimit: form.timeLimit
         }
     });
@@ -1855,6 +2089,62 @@ function updateConsoleHeader() {
 
     // Latest shows only while the console is paused above the newest line.
     panel.querySelector('[data-part="console-jump"]').hidden = consoleState.isFollowing;
+}
+
+/**
+ * Applies the Hub's harnesses and registered recorders, or the reason the Hub did not list them.
+ *
+ * @remarks
+ * Every list is narrowed, so the form never shows an object as text. A Hub form keeps the harness, model,
+ * effort, and recorder that still exist; a recorder not picked yet (null) takes the Hub's first one, while
+ * "none" ('') stays none. The form is drawn again only when it is the view on show.
+ *
+ * @param {unknown} choices - The choices as the host sent them.
+ */
+function updateHubChoices(choices) {
+    const { form } = globalThis.STATE;
+    const convertToText = (value) => (typeof value === 'string' ? value : '');
+    const convertToList = (value) => (Array.isArray(value) ? value : []);
+
+    // The host answered; the refresh button is free again.
+    globalThis.STATE.isRefreshPending = false;
+
+    // Keep the Hub's lists, with text fields only.
+    const harnesses = convertToList(choices?.harnesses).map((harness) => ({
+        efforts: convertToList(harness?.efforts).filter((effort) => typeof effort === 'string'),
+        models: convertToList(harness?.models).filter((model) => typeof model === 'string'),
+        name: convertToText(harness?.name),
+        type: convertToText(harness?.type)
+    }));
+    const recorders = convertToList(choices?.recorders).map((recorder) => ({
+        baseUrl: convertToText(recorder?.baseUrl),
+        kind: convertToText(recorder?.kind),
+        name: convertToText(recorder?.name)
+    }));
+
+    globalThis.STATE.hub = { harnesses, isLoaded: true, issue: convertToText(choices?.issue), recorders };
+
+    // Fit the Hub form to the new lists; a recorder that is gone, or not picked yet, becomes the first one.
+    if (form.runOn === HUB_RUNNER) {
+        const isRecorderListed = recorders.some((recorder) => recorder.name === form.recorder);
+        const isRecorderKept = form.recorder === '' || isRecorderListed;
+        const firstRecorderName = recorders[0]?.name ?? '';
+
+        Object.assign(form, getFittedHarnessFields(harnesses, form));
+        form.recorder = isRecorderKept
+            ? form.recorder
+            : firstRecorderName;
+    }
+
+    // Draw the form again only when it is the view on show.
+    const formElement = globalThis.STATE.view?.querySelector('[data-test-id="autonomous-form"]') ?? null;
+
+    if (formElement === null) {
+        updateRefreshButton();
+        return;
+    }
+
+    showForm();
 }
 
 /**

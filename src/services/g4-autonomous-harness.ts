@@ -4,6 +4,7 @@
  * RESOURCES:
  * Claude Code: claude --print --output-format stream-json --verbose (one JSON event per line)
  * Codex: codex exec --json (JSONL: thread.started, item.started, item.completed, turn.completed, turn.failed)
+ * Hermes: hermes chat --query-file - --format stream-json (JSONL: system, tool_use, tool_result, text, result)
  * OpenCode: opencode run --format json (JSONL: step_start, text, tool_use, step_finish, error)
  */
 import * as path from 'node:path';
@@ -72,6 +73,9 @@ export class G4AutonomousHarness {
             case 'codex':
                 return G4AutonomousHarness.convertFromCodexOutput(output);
 
+            case 'hermes':
+                return G4AutonomousHarness.convertFromHermesOutput(output);
+
             default:
                 return G4AutonomousHarness.convertFromOpenCodeOutput(output);
         }
@@ -95,6 +99,9 @@ export class G4AutonomousHarness {
 
             case 'codex':
                 return [...options.extraArguments, ...G4AutonomousHarness.getCodexArguments(options)];
+
+            case 'hermes':
+                return [...options.extraArguments, ...G4AutonomousHarness.getHermesArguments(options)];
 
             default:
                 return [...options.extraArguments, ...G4AutonomousHarness.getOpenCodeArguments(options)];
@@ -292,6 +299,67 @@ export class G4AutonomousHarness {
     }
 
     /**
+     * Reads the events of one Hermes `chat --format stream-json` object.
+     *
+     * @remarks
+     * Compute-only, and the same reading the G4 Hub's harness host applies, so a Hermes run reads alike on this
+     * machine and on the Hub. `system/init` names the model (Hermes reports no tools, so it is a `ready` event
+     * without an inventory), `tool_use` is a tool call, a `tool_result` with `is_error` is an error, `text` is a
+     * streamed piece of the answer (an empty piece is dropped), and `result` ends the run: a non-zero
+     * `exit_code` fails it, and a failed run without an answer keeps its `error` text as the answer.
+     *
+     * @param output - The parsed output object.
+     * @returns The events it describes.
+     */
+    private static convertFromHermesOutput(output: Record<string, any>): AutonomousAgentEvent[] {
+        switch (output.type) {
+            case 'system': {
+                const model = G4AutonomousHarness.convertToEventText(output.model);
+
+                return [G4AutonomousHarness.newEvent('ready', `Agent ready: model ${model}.`)];
+            }
+
+            case 'tool_use':
+                return [G4AutonomousHarness.newEvent('tool', G4AutonomousHarness.getToolText(output.name, output.input))];
+
+            case 'tool_result':
+                return output.is_error === true
+                    ? [G4AutonomousHarness.newEvent('error', G4AutonomousHarness.convertToEventText(output.output))]
+                    : [];
+
+            case 'text':
+                return [G4AutonomousHarness.newEvent('text', G4AutonomousHarness.convertToEventText(output.text))]
+                    .filter((event) => event.text.length > 0);
+
+            case 'result': {
+                // A missing exit code reads as success, because Hermes always sets one on a failed run.
+                const isError = typeof output.exit_code === 'number' && output.exit_code !== 0;
+                const answerText = typeof output.text === 'string'
+                    ? output.text
+                    : '';
+                const errorText = typeof output.error === 'string'
+                    ? output.error
+                    : '';
+
+                // A failed run without an answer explains itself through its error text.
+                const isErrorAnswer = isError && answerText.length === 0;
+                const fullText = isErrorAnswer
+                    ? errorText
+                    : answerText;
+                const event = G4AutonomousHarness.newEvent('result', G4AutonomousHarness.convertToEventText(fullText));
+
+                event.isError = isError;
+                event.fullText = fullText;
+
+                return [event];
+            }
+
+            default:
+                return [];
+        }
+    }
+
+    /**
      * Parses one output line when it holds a JSON object.
      *
      * @remarks
@@ -463,6 +531,34 @@ export class G4AutonomousHarness {
     }
 
     /**
+     * Builds the Hermes arguments.
+     *
+     * @remarks
+     * Compute-only. `chat --query-file -` reads the prompt from standard input, `--format stream-json` streams
+     * JSONL, `--yolo` lets the unattended agent use its tools without asking, `--reasoning` sets the effort, and
+     * `--in` makes the run folder the agent's working folder. Hermes reads its tool servers from its own home
+     * (`HERMES_HOME`), so nothing about them is passed here.
+     *
+     * @param options - The model, effort, and run folder.
+     * @returns The arguments.
+     */
+    private static getHermesArguments(options: HarnessArgumentsOptions): string[] {
+        const argumentsList = ['chat', '--query-file', '-', '--format', 'stream-json', '--yolo'];
+
+        if (options.model) {
+            argumentsList.push('-m', options.model);
+        }
+
+        if (options.effort) {
+            argumentsList.push('--reasoning', options.effort);
+        }
+
+        argumentsList.push('--in', options.runFolder);
+
+        return argumentsList;
+    }
+
+    /**
      * Reads what Claude Code started with from its `system/init` event.
      *
      * @remarks
@@ -570,8 +666,9 @@ export class G4AutonomousHarness {
      * Describes one tool call in a line: the tool and its most telling input.
      *
      * @remarks
-     * Compute-only. A shell command, a description, a file path, or a URL is preferred, in that order,
-     * since they say what the agent is doing; other inputs show the tool name only.
+     * Compute-only. A shell command, a description, a file path (`file_path`, `filePath`, or the `path` Hermes
+     * uses), or a URL is preferred, in that order, since they say what the agent is doing; other inputs show the
+     * tool name only.
      *
      * @param name - The tool name.
      * @param input - The tool input.
@@ -580,7 +677,7 @@ export class G4AutonomousHarness {
     private static getToolText(name: unknown, input: unknown): string {
         const toolName = G4AutonomousHarness.convertToEventText(name) || 'tool';
         const toolInput = (input ?? {}) as Record<string, unknown>;
-        const detailValue = [toolInput.command, toolInput.description, toolInput.file_path, toolInput.filePath, toolInput.url]
+        const detailValue = [toolInput.command, toolInput.description, toolInput.file_path, toolInput.filePath, toolInput.path, toolInput.url]
             .find((value) => typeof value === 'string' && value.trim().length > 0);
         const commandText = G4AutonomousHarness.convertToEventText(detailValue);
 
