@@ -29,8 +29,10 @@ import { G4ReportCustomEditorProvider } from './providers/g4-report-custom-edito
 import { G4WebviewViewProvider } from './providers/g4-webview-view-provider';
 import { G4WorkflowCustomEditorProvider } from './providers/g4-workflow-custom-editor-provider';
 
+import { G4AutonomousLocalRunner } from './services/g4-autonomous-local-runner';
 import { G4AutonomousRunService } from './services/g4-autonomous-run-service';
 import { G4BrandingService } from './services/g4-branding-service';
+import { G4HubHarnessRunner } from './services/g4-hub-harness-runner';
 import {
     G4HubService,
     G4ProjectManifest
@@ -61,7 +63,7 @@ let recorderCommand: StartRecorderCommand | undefined;
 let recorderViewProvider: G4RecorderViewProvider | undefined;
 let recordingService: G4RecordingService | undefined;
 
-// The owner of the autonomous exploratory run, kept so deactivation can end a running agent.
+// The owner of the autonomous exploratory run on either runner, kept so deactivation can end a running agent.
 let autonomousRunService: G4AutonomousRunService | undefined;
 
 /**
@@ -120,10 +122,19 @@ export async function activate(context: vscode.ExtensionContext) {
         recorders: eventsCaptureOptions
     });
 
-    // Create the autonomous run owner; it reads the recording service to refuse a run during a manual recording.
+    // Create the autonomous run owner and its two runners, which speak the same run contract: the local runner
+    // reads the recording service to refuse a run during a manual recording, and the Hub runner sends the run to
+    // the manifest's Hub.
     autonomousRunService = new G4AutonomousRunService({
-        logger: Global.logger.newLogger('G4.Autonomous'),
-        recordingService
+        hubRunner: new G4HubHarnessRunner({
+            getHubUrl: () => Utilities.getG4Endpoint() || DEFAULT_HUB_URL,
+            logger: Global.logger.newLogger('G4.Autonomous.Hub')
+        }),
+        localRunner: new G4AutonomousLocalRunner({
+            logger: Global.logger.newLogger('G4.Autonomous'),
+            recordingService
+        }),
+        logger: Global.logger.newLogger('G4.Autonomous')
     });
 
     // Compose a shared options object that is passed to all registration functions.
@@ -163,8 +174,9 @@ export async function activate(context: vscode.ExtensionContext) {
  * extension is reloaded or VS Code is closed.
  */
 export function deactivate() {
-    // End a running autonomous agent with its whole process tree; on Windows a child process outlives
-    // the extension host otherwise, and it would keep driving the desktop.
+    // End a running autonomous run: a local agent with its whole process tree (on Windows a child process
+    // outlives the extension host otherwise, and it keeps driving the desktop), a Hub run through the Hub's
+    // stop route (the Hub stops it anyway once the extension host closes its stream).
     const autonomousRunStopped = autonomousRunService?.stopRun();
 
     // Clean up any resources or connections here.

@@ -6,6 +6,9 @@
  */
 import * as path from 'node:path';
 
+import { HARNESS_TYPES } from './g4-harness-run-contract';
+
+import type { HarnessType } from './g4-harness-run-contract';
 import type { RecorderOptions } from './g4-recording-service';
 
 // Folder, relative to the workspace, that holds one subfolder per autonomous run when the manifest names none.
@@ -21,9 +24,6 @@ const MAXIMUM_TIMEOUT_MINUTES = Math.floor((2 ** 31 - 1) / (60 * 1000));
 // File extensions of Windows batch launchers. A harness started through one runs inside its sandbox partition.
 const LAUNCHER_EXTENSIONS = new Set(['.bat', '.cmd']);
 
-// The agent command-line tools the extension can drive.
-const HARNESS_TYPES = new Set<string>(['claude', 'codex', 'opencode']);
-
 // Driver name shown for a recorder whose manifest entry does not name its driver.
 const UNKNOWN_DRIVER_TEXT = 'Recorder';
 
@@ -35,7 +35,8 @@ const UNKNOWN_DRIVER_TEXT = 'Recorder';
  * it lives, and which models and efforts it offers) are read from `settings.autonomousSettings`. A harness
  * whose executable is a `.cmd`/`.bat` partition launcher runs sandboxed (the launcher points the agent's
  * home, config, and temp folders into the partition); any other executable runs on this machine with the
- * user's own login. Entries that cannot run are reported as issues instead of being dropped silently.
+ * user's own login. Entries that cannot run are reported as issues instead of being dropped silently. A field
+ * this version no longer reads (such as the removed `requiredToolServers`) is ignored without an issue.
  */
 export class G4AutonomousSettings {
     /**
@@ -196,6 +197,33 @@ export class G4AutonomousSettings {
     }
 
     /**
+     * Narrows a manifest object to its text values, for a harness environment.
+     *
+     * @remarks
+     * Compute-only. Names are trimmed and blank names dropped; values are kept as written, since a key or a path
+     * can hold meaningful spaces. A value that is not text is left out, so an object never reaches the process
+     * environment as '[object Object]'.
+     *
+     * @param value - The manifest object.
+     * @returns The name-to-value map; empty when the value is not an object.
+     */
+    private static getTextMap(value: unknown): Record<string, string> {
+        // Only an object holds environment values.
+        const isObject = value !== null && typeof value === 'object' && !Array.isArray(value);
+
+        if (!isObject) {
+            return {};
+        }
+
+        // Keep each named text value; anything else is left out.
+        const entries = Object.entries(value as Record<string, unknown>)
+            .map(([name, entryValue]) => [name.trim(), entryValue] as const)
+            .filter(([name, entryValue]) => name.length > 0 && typeof entryValue === 'string');
+
+        return Object.fromEntries(entries) as Record<string, string>;
+    }
+
+    /**
      * Resolves one manifest harness entry, or explains why it cannot run.
      *
      * @remarks
@@ -219,8 +247,8 @@ export class G4AutonomousSettings {
         const harness = entry as Record<string, unknown>;
         const type = G4AutonomousSettings.convertToText(harness.type).toLowerCase();
 
-        if (!HARNESS_TYPES.has(type)) {
-            return { issue: `Harness ${position} has an unknown type "${type}"; use claude, codex, or opencode.` };
+        if (!(HARNESS_TYPES as readonly string[]).includes(type)) {
+            return { issue: `Harness ${position} has an unknown type "${type}"; use claude, codex, hermes, or opencode.` };
         }
 
         // Without an executable there is nothing to start.
@@ -235,11 +263,11 @@ export class G4AutonomousSettings {
             harness: {
                 arguments: G4AutonomousSettings.getTextList(harness.arguments),
                 efforts: G4AutonomousSettings.getTextList(harness.efforts),
+                environment: G4AutonomousSettings.getTextMap(harness.environment),
                 executable,
                 isSandbox: G4AutonomousSettings.testSandboxLauncher(executable),
                 models: G4AutonomousSettings.getTextList(harness.models),
                 name,
-                requiredToolServers: G4AutonomousSettings.getTextList(harness.requiredToolServers),
                 type: type as AutonomousHarnessType
             }
         };
@@ -287,6 +315,9 @@ export interface AutonomousHarness {
     /** The reasoning efforts offered for this harness; the first is the default, empty means the tool's own. */
     efforts: string[];
 
+    /** Environment values set for the harness process only, for example a model provider key; never logged. */
+    environment: Record<string, string>;
+
     /** The partition launcher (`.cmd`/`.bat`, sandboxed) or the tool executable (this machine). */
     executable: string;
 
@@ -299,16 +330,9 @@ export interface AutonomousHarness {
     /** The unique display name, also the value the page sends back. */
     name: string;
 
-    /**
-     * The agent tool servers (MCP servers, by name) the run cannot do without, for example the recorder server
-     * that offers the screen tools; a Claude run stops at once when one of them does not connect. Empty means
-     * nothing is checked.
-     */
-    requiredToolServers: string[];
-
     /** Which tool this is; selects the command line and the output reader. */
     type: AutonomousHarnessType;
 }
 
-/** The agent command-line tools the extension can drive. */
-export type AutonomousHarnessType = 'claude' | 'codex' | 'opencode';
+/** The agent command-line tools the extension can drive; the run contract's harness types. */
+export type AutonomousHarnessType = HarnessType;

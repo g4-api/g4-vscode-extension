@@ -221,12 +221,12 @@ Each harness card holds these fields, under `settings.autonomousSettings.harness
 | Label | Manifest key | Default | Notes |
 | --- | --- | --- | --- |
 | Name | `name` | `harness-N` | Required. Up to 80 characters. Shown in the run form. |
-| Tool | `type` | `claude` | `claude` (Claude Code), `codex` (Codex) or `opencode` (OpenCode). |
+| Tool | `type` | `claude` | `claude` (Claude Code), `codex` (Codex), `hermes` (Hermes) or `opencode` (OpenCode). |
 | Launcher or Executable | `executable` | empty | Required. A `.cmd` or `.bat` partition launcher runs sandboxed. Any other path or command runs on this machine. Browse opens a file picker. |
 | Models | `models` | empty list | Offered in the run form. The first is the default. Empty uses the tool's own default. |
 | Reasoning Efforts | `efforts` | `low`, `medium`, `high`, `xhigh`, `max` | Trim the list to what the tool accepts. The first is the default. |
-| Required Tool Servers | `requiredToolServers` | empty list | MCP server names a run needs. A Claude Code run stops at once when one does not connect. |
 | Extra Arguments | `arguments` | empty list | Advanced. Placed before the run's own arguments. |
+| Environment Variables | `environment` | empty | Name and text value pairs set for the harness process only, on this machine or on the Hub, for example a model provider key or `HERMES_HOME`. Never logged. |
 
 ---
 

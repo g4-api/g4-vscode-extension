@@ -27,7 +27,9 @@ A run has four parts:
 | **The agent** | Plans the scenarios, looks at the screen, clicks and types, and reports a result for each scenario |
 | **The G4 Hub** | Runs every recording and turns it into a flow |
 
-The agent never calls the Hub directly. The extension copies a small helper script, `g4-recorder.ps1`, into the run folder. The agent calls that script to plan a scenario, start its recording, stop it, and report its result. The script keeps a ledger file, `scenarios.json`, so the extension can show progress. Module 8 describes the helper in detail.
+The agent never calls the Hub directly. The extension copies a small helper script, `g4-recorder.ps1`, into the run folder. The agent calls that script to plan a scenario, start its recording, stop it, and report its result. The script keeps a ledger file, `ledger.json`, so the extension can report each stopped recording. Module 8 describes the helper in detail.
+
+A run on this machine and a run on the G4 Hub are two runners of the same run. Both take the same run request, report the same events, and end with the same result, so the dialog and the run folder look the same whichever ran it. The **Run from Hub** switch only picks the runner (see Module 5).
 
 > **📝 Note:** The extension itself never records anything. If the agent leaves a recording open when the run ends, the extension stops it through the Hub so no recorder stays reserved, and marks that scenario `aborted`.
 
@@ -56,7 +58,7 @@ Every run writes a new folder under your project, named after the time the run s
 
 - One folder per scenario, with the recorded `flow.json`
 - `final-message.md`, the agent's own summary
-- `events.jsonl`, the agent's raw output
+- `events.jsonl`, every event of the run, one JSON line each
 - `run.json`, a summary of the run
 
 Module 6 lists every file.

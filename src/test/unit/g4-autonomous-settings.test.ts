@@ -37,7 +37,7 @@ describe('G4AutonomousSettings', () => {
         }
     });
 
-    it('resolves a sandbox launcher and a machine executable, with clean model and effort lists', () => {
+    it('resolves a sandbox launcher and a machine executable, with clean model, effort, and environment values', () => {
         const settings = G4AutonomousSettings.resolveAutonomousSettings(newManifest({
             runsFolder: ' runs ',
             timeoutMinutes: 15,
@@ -48,7 +48,8 @@ describe('G4AutonomousSettings', () => {
                     executable: String.raw`E:\partitions\g4-explorer\start-claude.CMD`,
                     models: ['claude-opus-5-5', ' ', 'claude-opus-5-5', 'claude-haiku-4-5'],
                     efforts: ['high', 7],
-                    requiredToolServers: [' g4-uia-recorder ', 'g4-uia-recorder', {}]
+                    environment: { ' PROVIDER_KEY ': ' key with spaces ', ' ': 'no name', NUMBER: 7 },
+                    requiredToolServers: ['g4-uia-recorder']
                 },
                 { type: 'codex', executable: 'codex.exe', arguments: ['--sandbox', 'danger-full-access'] }
             ]
@@ -56,26 +57,27 @@ describe('G4AutonomousSettings', () => {
 
         assert.equal(settings.runsFolder, 'runs');
         assert.equal(settings.timeoutMinutes, 15);
+        // The removed requiredToolServers field is ignored without an issue.
         assert.deepEqual(settings.issues, []);
         assert.deepEqual(settings.harnesses, [
             {
                 arguments: [],
                 efforts: ['high'],
+                environment: { PROVIDER_KEY: ' key with spaces ' },
                 executable: String.raw`E:\partitions\g4-explorer\start-claude.CMD`,
                 isSandbox: true,
                 models: ['claude-opus-5-5', 'claude-haiku-4-5'],
                 name: 'Claude sandbox',
-                requiredToolServers: ['g4-uia-recorder'],
                 type: 'claude'
             },
             {
                 arguments: ['--sandbox', 'danger-full-access'],
                 efforts: [],
+                environment: {},
                 executable: 'codex.exe',
                 isSandbox: false,
                 models: [],
                 name: 'codex 2',
-                requiredToolServers: [],
                 type: 'codex'
             }
         ]);
@@ -97,7 +99,7 @@ describe('G4AutonomousSettings', () => {
         assert.deepEqual(settings.harnesses.map((harness) => [harness.name, harness.type]), [['Twice', 'opencode']]);
         assert.deepEqual(settings.issues, [
             'Harness 1 is not an object and was skipped.',
-            'Harness 2 has an unknown type "gemini"; use claude, codex, or opencode.',
+            'Harness 2 has an unknown type "gemini"; use claude, codex, hermes, or opencode.',
             'Harness "No executable" has no executable and was skipped.',
             'Harness "Twice" is listed more than once; only the first entry is used.'
         ]);
