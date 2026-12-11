@@ -15,6 +15,7 @@ In this module, you will:
 - Undo and redo a canvas edit
 - Save, and know what the saved file looks like
 - Know what happens when Git changes the file
+- Copy, paste and disable steps
 
 ---
 
@@ -91,7 +92,7 @@ What the saved file looks like:
 - Top-level fields the canvas does not draw stay where they are. A field the canvas removes is dropped.
 - The first canvas edit rewrites the whole file, so a file formatted another way shows a larger Git diff once.
 
-> **📝 Note:** State that designer plugins keep for a bot, such as a collapsed region, is remembered for each bot file in the workspace, not in the file. They never mark the tab as changed and never appear in Git.
+> **📝 Note:** State that designer plugins keep for a bot, such as a collapsed region, is remembered for each bot file in the workspace, not in the file. They never mark the tab as changed and never appear in Git. A disabled step is different: it is part of the bot and is saved in the file (step 7).
 
 ---
 
@@ -101,12 +102,36 @@ Check out another branch, pull, or restore the file in the Source Control view. 
 
 ---
 
+## Step 7: Copy, paste and disable steps
+
+1. Right-click a step on the canvas and click **Copy**. The step is copied with everything inside it.
+2. Right-click another step and click **Paste after**. The copy goes right after that step.
+3. Right-click the copy and click **Disable**. The step is dimmed and gets a badge.
+4. Right-click it again and click **Enable**.
+
+Good to know:
+
+- `Ctrl+C` and `Ctrl+V` (`Cmd+C` and `Cmd+V` on a Mac) do the same for the selected step.
+- A region, such as a job or a loop, also offers **Paste inside**. The copy becomes its first step and the others move
+  down. `Ctrl+V` on a selected region does the same.
+- **Duplicate**, or `Ctrl+D`, puts a copy right after the step in one go and leaves the clipboard alone.
+- In the open menu, use the arrow keys, `Enter` and `Esc` instead of the mouse if you like.
+- You can paste into another bot. The copy is on the system clipboard.
+- A step that does not belong in a place, such as an action outside a job, is not pasted, and a message says so.
+- A disabled region switches off everything inside it.
+- A run from the canvas leaves disabled steps out. If every step is disabled, the run does not start.
+
+> **⚠️ Warning:** Only runs you start from the canvas leave disabled steps out. Test Wright, a published flow and a scheduled bot read the file and run the disabled steps too.
+
+---
+
 ## ✔ Check your work
 
 - [ ] You saw a canvas edit appear in the text
 - [ ] You saw a text edit appear on the canvas
 - [ ] **Undo** reverted a canvas edit
 - [ ] You saved with `Ctrl+S` and the dots went away
+- [ ] You pasted a copy of a step, then disabled and enabled it
 
 ---
 
