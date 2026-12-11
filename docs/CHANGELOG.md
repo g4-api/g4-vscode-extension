@@ -6,8 +6,8 @@ All notable user-visible changes to G4 Studio are listed here. The format follow
 
 ### Added
 
-- The Workflow editor can disable a step and copy and paste steps, also between two bots, with a G4 Hub that provides
-  these features. With an older Hub the editor works as before and says once that the Hub does not support copying and
+- The Workflow editor can disable, duplicate, and copy and paste steps, also between two bots, and has a new right-click
+  menu, with a G4 Hub that provides these features. With an older Hub the editor works as before and says once that the Hub does not support copying and
   pasting steps.
 
 ## 2026.12.43

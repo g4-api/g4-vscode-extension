@@ -105,14 +105,17 @@ Check out another branch, pull, or restore the file in the Source Control view. 
 ## Step 7: Copy, paste and disable steps
 
 1. Right-click a step on the canvas and click **Copy**. The step is copied with everything inside it.
-2. Right-click another step and click **Paste**. The copy goes right after that step.
+2. Right-click another step and click **Paste after**. The copy goes right after that step.
 3. Right-click the copy and click **Disable**. The step is dimmed and gets a badge.
 4. Right-click it again and click **Enable**.
 
 Good to know:
 
 - `Ctrl+C` and `Ctrl+V` (`Cmd+C` and `Cmd+V` on a Mac) do the same for the selected step.
-- An empty region, such as a new loop, also offers **Paste inside**.
+- A region, such as a job or a loop, also offers **Paste inside**. The copy becomes its first step and the others move
+  down. `Ctrl+V` on a selected region does the same.
+- **Duplicate**, or `Ctrl+D`, puts a copy right after the step in one go and leaves the clipboard alone.
+- In the open menu, use the arrow keys, `Enter` and `Esc` instead of the mouse if you like.
 - You can paste into another bot. The copy is on the system clipboard.
 - A step that does not belong in a place, such as an action outside a job, is not pasted, and a message says so.
 - A disabled region switches off everything inside it.
