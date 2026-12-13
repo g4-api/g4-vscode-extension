@@ -125,6 +125,28 @@ Good to know:
 
 ---
 
+## Step 8: Look inside a template
+
+A step that uses a template has a small round button on its right edge.
+
+1. Click the button. The canvas shows the steps of the template, and a path bar appears over the canvas, such as **Flow › Login**.
+2. Click a step to read its settings in the right panel.
+3. If one of the steps is a template too, click its button to go one level deeper.
+4. Press `Esc` to go up one level, or click **Flow** in the path bar to go back to your bot.
+
+Good to know:
+
+- **Open template** in the right-click menu and `Enter` on the selected step do the same as the button.
+- The view is read-only. Nothing inside a template can be added, moved, changed or deleted here.
+- **Copy** still works. Copy a step, go back to your bot and paste it there.
+- The steps are read from the G4 Hub each time you open the template, so you always see the template as the Hub runs it.
+- A template cannot be opened during a run, and a run closes an open template.
+- Your bot file never holds the template's steps. The template step only gets a mark, `"source": "template"`, that tells the canvas to show the button.
+
+> **📝 Note:** The first time you save a bot that uses a template after this update, the mark is added to each template step. Expect a small change in the text and in Git.
+
+---
+
 ## ✔ Check your work
 
 - [ ] You saw a canvas edit appear in the text
@@ -132,6 +154,7 @@ Good to know:
 - [ ] **Undo** reverted a canvas edit
 - [ ] You saved with `Ctrl+S` and the dots went away
 - [ ] You pasted a copy of a step, then disabled and enabled it
+- [ ] You opened a template, and went back to your bot
 
 ---
 
