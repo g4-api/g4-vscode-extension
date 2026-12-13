@@ -9,6 +9,10 @@ All notable user-visible changes to G4 Studio are listed here. The format follow
 - The Workflow editor can disable, duplicate, and copy and paste steps, also between two bots, and has a new right-click
   menu, with a G4 Hub that provides these features. With an older Hub the editor works as before and says once that the Hub does not support copying and
   pasting steps.
+- The Workflow editor can show what is inside a template, with a G4 Hub that provides the feature. Click the round
+  button on a template step, or press `Enter` on it, to see the template's steps; `Esc` or the path bar over the canvas
+  leads back. The view is read-only. A bot with a template step gains `"source": "template"` in that step's
+  `sqd:options` block the next time it is saved.
 
 ## 2026.12.43
 
