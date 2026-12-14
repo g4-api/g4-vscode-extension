@@ -121,7 +121,7 @@ Good to know:
 - A disabled region switches off everything inside it.
 - A run from the canvas leaves disabled steps out. If every step is disabled, the run does not start.
 
-> **⚠️ Warning:** Only runs you start from the canvas leave disabled steps out. Test Wright, a published flow and a scheduled bot read the file and run the disabled steps too.
+> **⚠️ Warning:** Runs you start from the canvas and runs of G4 Studio Test Wright leave disabled steps out. A published flow and a scheduled bot read the file and run the disabled steps too.
 
 ---
 
@@ -144,6 +144,25 @@ Good to know:
 - Your bot file never holds the template's steps. The template step only gets a mark, `"source": "template"`, that tells the canvas to show the button.
 
 > **📝 Note:** The first time you save a bot that uses a template after this update, the mark is added to each template step. Expect a small change in the text and in Git.
+
+---
+
+## Step 9: See where a bot ends early
+
+Some steps end the flow: **Stop Flow**, **Stop Automation** and **Close Browser**.
+
+1. Drag **Stop Flow** from the toolbox into a job, between two steps.
+2. Look at the step. No line leaves it.
+3. Look at the steps after it in the same job. They stand apart from the flow and are dimmed, because the run does not reach them.
+4. Look at the next job. It is still connected, because a job can run on its own browser.
+
+Good to know:
+
+- Nothing is blocked. You can still drop, move and paste steps after such a step.
+- Inside a loop, the steps after the loop are dimmed too. Inside a condition, they are dimmed only when every branch ends the flow.
+- A disabled step does not run, so it does not end the flow.
+- **Stop Flow** closes the current browser and skips the steps that use it. A job or a stage with its own browser still runs.
+- **Stop Automation** ends everything: all jobs, all stages, all data rows and all browsers the bot opened. **Stop** in the toolbar does the same.
 
 ---
 

@@ -1,0 +1,162 @@
+{
+    "authentication": {
+        "token": "",
+        "password": "",
+        "username": ""
+    },
+    "dataSource": {
+        "type": "JSON",
+        "source": "[{\"page\":\"login\"},{\"page\":\"checkboxes\"},{\"page\":\"dropdown\"}]"
+    },
+    "driverParameters": {
+        "capabilities": {
+            "alwaysMatch": {}
+        },
+        "driver": "ChromeDriver",
+        "driverBinaries": "http://localhost:4444/wd/hub",
+        "firstMatch": [
+            {}
+        ]
+    },
+    "reference": {
+        "description": "Runs once per row of its data source and checks a precondition in each row. The first row that finds the page without the form runs StopAutomation, which ends the whole automation: the rest of that row, the later stage, and the rows that have not started yet.",
+        "name": "Stop Automation: Data Rows"
+    },
+    "settings": {
+        "automationSettings": {
+            "loadTimeout": 60000,
+            "maxParallel": 1,
+            "returnStructuredResponse": true,
+            "searchTimeout": 5000
+        },
+        "environmentSettings": {
+            "defaultEnvironment": "SystemParameters",
+            "returnEnvironment": true
+        },
+        "screenshotsSettings": {
+            "outputFolder": ".",
+            "convertToBase64": true,
+            "returnScreenshots": true,
+            "onExceptionOnly": false
+        },
+        "pluginsSettings": {
+            "externalRepositories": [],
+            "servers": {}
+        },
+        "exceptionsSettings": {
+            "returnExceptions": true
+        }
+    },
+    "stages": [
+        {
+            "reference": {
+                "description": "Decides whether the rest of the bot may run.",
+                "name": "Check the precondition"
+            },
+            "jobs": [
+                {
+                    "reference": {
+                        "description": "The page of the current row. None of these pages has a checkout form.",
+                        "name": "Open the page"
+                    },
+                    "rules": [
+                        {
+                            "$type": "Action",
+                            "pluginName": "OpenUrl",
+                            "capabilities": {
+                                "displayName": "Open the page of this row"
+                            },
+                            "argument": "https://the-internet.herokuapp.com/{{$ columns.page }}"
+                        }
+                    ]
+                },
+                {
+                    "reference": {
+                        "description": "Stops every row when the form is missing. StopAutomation needs no other step after it.",
+                        "name": "Guard"
+                    },
+                    "rules": [
+                        {
+                            "$type": "Switch",
+                            "pluginName": "SetCondition",
+                            "capabilities": {
+                                "displayName": "Is the checkout form missing?"
+                            },
+                            "argument": "{{$ --Condition:ElementNotExists}}",
+                            "onElement": "//form[@id='checkout']",
+                            "branches": {
+                                "True": [
+                                    {
+                                        "$type": "Action",
+                                        "pluginName": "WriteLog",
+                                        "capabilities": {
+                                            "displayName": "Log why the run stops"
+                                        },
+                                        "argument": "The page {{$ columns.page }} has no checkout form: stopping all rows."
+                                    },
+                                    {
+                                        "$type": "Action",
+                                        "pluginName": "StopAutomation",
+                                        "capabilities": {
+                                            "displayName": "Stop the automation"
+                                        }
+                                    }
+                                ],
+                                "False": [
+                                    {
+                                        "$type": "Action",
+                                        "pluginName": "WriteLog",
+                                        "capabilities": {
+                                            "displayName": "Log that the run continues"
+                                        },
+                                        "argument": "The checkout form is here: continuing."
+                                    }
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "reference": {
+                "description": "Never runs in this example, because the guard stopped the automation.",
+                "name": "Work that needs the form"
+            },
+            "jobs": [
+                {
+                    "reference": {
+                        "description": "These steps would fail on a page without a checkout form.",
+                        "name": "Check out"
+                    },
+                    "rules": [
+                        {
+                            "$type": "Action",
+                            "pluginName": "InvokeClick",
+                            "capabilities": {
+                                "displayName": "Click Pay"
+                            },
+                            "onElement": "//form[@id='checkout']//button"
+                        },
+                        {
+                            "$type": "Action",
+                            "pluginName": "Assert",
+                            "capabilities": {
+                                "displayName": "Order is confirmed"
+                            },
+                            "argument": "{{$ --Condition:ElementText --Operator:Match --Expected:Thank you}}",
+                            "onElement": "//div[@id='confirmation']"
+                        },
+                        {
+                            "$type": "Action",
+                            "pluginName": "CloseBrowser",
+                            "capabilities": {
+                                "displayName": "Close the browser"
+                            }
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}
