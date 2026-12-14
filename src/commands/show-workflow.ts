@@ -1006,6 +1006,26 @@ export class ShowWorkflowCommand extends CommandBase {
                 };
             };
 
+            // Clipboard requests waiting for the extension's answer, keyed by request id.
+            const pendingClipboardRequests = new Map();
+            let nextClipboardRequestId = 0;
+
+            /**
+             * Asks the extension to read or write the system clipboard, which a webview cannot read itself.
+             *
+             * @param type - The request: workflow:clipboard:read or workflow:clipboard:write.
+             * @param text - The text to write; left out of a read.
+             * @returns A promise of the clipboard's text; it rejects when the extension could not reach it.
+             */
+            const requestClipboard = (type, text) => new Promise((resolve, reject) => {
+                // Number the request, so the answer reaches the copy or paste that asked.
+                nextClipboardRequestId += 1;
+                const requestId = nextClipboardRequestId;
+
+                pendingClipboardRequests.set(requestId, { reject, resolve });
+                vscode.postMessage({ payload: { requestId, text }, type });
+            });
+
             // Notify the extension only once the designer can actually accept a definition, after
             // the edit reports are wired, so the first import is already guarded.
             window.addEventListener('DOMContentLoaded', () => {
@@ -1034,6 +1054,22 @@ export class ShowWorkflowCommand extends CommandBase {
                     if (answer) {
                         pendingTokenRequests.delete(requestId);
                         answer(typeof token === 'string' ? token : '');
+                    }
+
+                    return;
+                }
+
+                // Hand the extension's clipboard answer to the copy or paste that asked for it.
+                if (type === 'workflow:clipboard') {
+                    const { error, requestId, text } = event.data?.payload ?? {};
+                    const request = pendingClipboardRequests.get(requestId);
+
+                    pendingClipboardRequests.delete(requestId);
+
+                    if (typeof error === 'string') {
+                        request?.reject(new Error(error));
+                    } else {
+                        request?.resolve(text);
                     }
 
                     return;
@@ -1098,6 +1134,15 @@ export class ShowWorkflowCommand extends CommandBase {
                             type: 'workflow:plugins:state:save'
                         });
                     }
+                }));
+
+            // Reach the clipboard through the extension, so the menu's Copy and Paste work in every tab.
+            registerHostFeature(
+                'copying and pasting steps from the canvas menu',
+                testHostMethod(globalThis.G4DesignerPlugins, 'setClipboard'),
+                () => globalThis.G4DesignerPlugins.setClipboard({
+                    readText: () => requestClipboard('workflow:clipboard:read'),
+                    writeText: (text) => requestClipboard('workflow:clipboard:write', text)
                 }));
 
             // Keep the user's toolboxes filter in the extension: a webview has no cookies, so the Hub's
@@ -1171,6 +1216,8 @@ export class ShowWorkflowCommand extends CommandBase {
      * Supported message types:
      * - workflow:import - Reads a workflow file and sends its content back to the webview.
      * - workflow:token:get - Answers with the manifest's license token for a run that has none.
+     * - workflow:clipboard:read - Answers with the system clipboard's text, for a paste on the canvas.
+     * - workflow:clipboard:write - Puts a step copied on the canvas on the system clipboard.
      * - workflow:plugins:state:save - Keeps a designer plugin's state for the bot file.
      * - workflow:toolboxes:user:save - Keeps the user's toolboxes filter for the workspace.
      * - workflow:host:feature:unavailable - Tells the user this Hub lacks an optional designer feature.
@@ -1270,6 +1317,13 @@ export class ShowWorkflowCommand extends CommandBase {
                     token: ShowWorkflowCommand.getManifestToken(Utilities.getManifest())
                 }
             });
+
+            return;
+        }
+
+        // The user copied or pasted a step from the canvas menu; the page cannot reach the clipboard itself.
+        if (message.type === 'workflow:clipboard:read' || message.type === 'workflow:clipboard:write') {
+            await ShowWorkflowCommand.sendClipboardAnswer(panel, vscode.env.clipboard, message);
 
             return;
         }
@@ -1895,6 +1949,51 @@ export class ShowWorkflowCommand extends CommandBase {
             character === '\r' ||
             character === '\t' ||
             character === '\f';
+    }
+
+    /**
+     * Reads or writes the system clipboard for the designer page, and answers its request.
+     *
+     * @remarks
+     * Every request gets an answer, also when the clipboard fails, so the page can tell the user instead
+     * of waiting. The clipboard's text goes only to the page that asked, and is never logged.
+     *
+     * @param panel     - The designer tab that asked.
+     * @param clipboard - The system clipboard.
+     * @param message   - The page's request: its type, and its payload { requestId, text }.
+     */
+    private static async sendClipboardAnswer(
+        panel: vscode.WebviewPanel,
+        clipboard: vscode.Clipboard,
+        message: { payload?: { requestId?: unknown; text?: unknown; }; type: string; }
+    ): Promise<void> {
+        const requestId = message.payload?.requestId;
+        const text = message.payload?.text;
+
+        try {
+            // Write the step the user copied, when the request carries one.
+            if (message.type === 'workflow:clipboard:write' && typeof text === 'string') {
+                await clipboard.writeText(text);
+            }
+
+            // Answer with the clipboard's text only when the page asked to read it.
+            const answerText = message.type === 'workflow:clipboard:read'
+                ? await clipboard.readText()
+                : undefined;
+
+            await panel.webview.postMessage({
+                payload: { requestId, text: answerText },
+                type: 'workflow:clipboard'
+            });
+        } catch (error) {
+            // Answer with the reason instead of the text, so the page tells the user and stops waiting.
+            const reason = error instanceof Error ? error.message : 'The clipboard could not be reached.';
+
+            await panel.webview.postMessage({
+                payload: { error: reason, requestId },
+                type: 'workflow:clipboard'
+            });
+        }
     }
 
     /**

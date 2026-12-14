@@ -15,6 +15,7 @@ In this module, you will:
 - Undo and redo a canvas edit
 - Save, and know what the saved file looks like
 - Know what happens when Git changes the file
+- Copy, paste and disable steps
 
 ---
 
@@ -91,7 +92,7 @@ What the saved file looks like:
 - Top-level fields the canvas does not draw stay where they are. A field the canvas removes is dropped.
 - The first canvas edit rewrites the whole file, so a file formatted another way shows a larger Git diff once.
 
-> **📝 Note:** State that designer plugins keep for a bot, such as a collapsed region, is remembered for each bot file in the workspace, not in the file. They never mark the tab as changed and never appear in Git.
+> **📝 Note:** State that designer plugins keep for a bot, such as a collapsed region, is remembered for each bot file in the workspace, not in the file. They never mark the tab as changed and never appear in Git. A disabled step is different: it is part of the bot and is saved in the file (step 7).
 
 ---
 
@@ -101,12 +102,78 @@ Check out another branch, pull, or restore the file in the Source Control view. 
 
 ---
 
+## Step 7: Copy, paste and disable steps
+
+1. Right-click a step on the canvas and click **Copy**. The step is copied with everything inside it.
+2. Right-click another step and click **Paste after**. The copy goes right after that step.
+3. Right-click the copy and click **Disable**. The step is dimmed and gets a badge.
+4. Right-click it again and click **Enable**.
+
+Good to know:
+
+- `Ctrl+C` and `Ctrl+V` (`Cmd+C` and `Cmd+V` on a Mac) do the same for the selected step.
+- A region, such as a job or a loop, also offers **Paste inside**. The copy becomes its first step and the others move
+  down. `Ctrl+V` on a selected region does the same.
+- **Duplicate**, or `Ctrl+D`, puts a copy right after the step in one go and leaves the clipboard alone.
+- In the open menu, use the arrow keys, `Enter` and `Esc` instead of the mouse if you like.
+- You can paste into another bot. The copy is on the system clipboard.
+- A step that does not belong in a place, such as an action outside a job, is not pasted, and a message says so.
+- A disabled region switches off everything inside it.
+- A run from the canvas leaves disabled steps out. If every step is disabled, the run does not start.
+
+> **⚠️ Warning:** Runs you start from the canvas and runs of G4 Studio Test Wright leave disabled steps out. A published flow and a scheduled bot read the file and run the disabled steps too.
+
+---
+
+## Step 8: Look inside a template
+
+A step that uses a template has a small round button on its right edge.
+
+1. Click the button. The canvas shows the steps of the template, and a path bar appears over the canvas, such as **Flow › Login**.
+2. Click a step to read its settings in the right panel.
+3. If one of the steps is a template too, click its button to go one level deeper.
+4. Press `Esc` to go up one level, or click **Flow** in the path bar to go back to your bot.
+
+Good to know:
+
+- **Open template** in the right-click menu and `Enter` on the selected step do the same as the button.
+- The view is read-only. Nothing inside a template can be added, moved, changed or deleted here.
+- **Copy** still works. Copy a step, go back to your bot and paste it there.
+- The steps are read from the G4 Hub each time you open the template, so you always see the template as the Hub runs it.
+- A template cannot be opened during a run, and a run closes an open template.
+- Your bot file never holds the template's steps. The template step only gets a mark, `"source": "template"`, that tells the canvas to show the button.
+
+> **📝 Note:** The first time you save a bot that uses a template after this update, the mark is added to each template step. Expect a small change in the text and in Git.
+
+---
+
+## Step 9: See where a bot ends early
+
+Some steps end the flow: **Stop Flow**, **Stop Automation** and **Close Browser**.
+
+1. Drag **Stop Flow** from the toolbox into a job, between two steps.
+2. Look at the step. No line leaves it.
+3. Look at the steps after it in the same job. They stand apart from the flow and are dimmed, because the run does not reach them.
+4. Look at the next job. It is still connected, because a job can run on its own browser.
+
+Good to know:
+
+- Nothing is blocked. You can still drop, move and paste steps after such a step.
+- Inside a loop, the steps after the loop are dimmed too. Inside a condition, they are dimmed only when every branch ends the flow.
+- A disabled step does not run, so it does not end the flow.
+- **Stop Flow** closes the current browser and skips the steps that use it. A job or a stage with its own browser still runs.
+- **Stop Automation** ends everything: all jobs, all stages, all data rows and all browsers the bot opened. **Stop** in the toolbar does the same.
+
+---
+
 ## ✔ Check your work
 
 - [ ] You saw a canvas edit appear in the text
 - [ ] You saw a text edit appear on the canvas
 - [ ] **Undo** reverted a canvas edit
 - [ ] You saved with `Ctrl+S` and the dots went away
+- [ ] You pasted a copy of a step, then disabled and enabled it
+- [ ] You opened a template, and went back to your bot
 
 ---
 

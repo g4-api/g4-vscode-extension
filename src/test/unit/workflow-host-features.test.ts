@@ -29,6 +29,7 @@ const DEFINITION = { properties: { name: 'login' }, sequence: [] };
  * @returns The record the host stand-ins fill.
  */
 const newHostCalls = (): HostCalls => ({
+    clipboard: undefined,
     manifestFilters: [],
     receivedStates: [],
     store: undefined,
@@ -45,6 +46,9 @@ const newCurrentHosts = (calls: HostCalls): HostObjects => ({
     G4DesignerPlugins: {
         receiveState: (pluginName: string, state: unknown): void => {
             calls.receivedStates.push({ pluginName, state });
+        },
+        setClipboard: (clipboard: unknown): void => {
+            calls.clipboard = clipboard;
         },
         setStateStorage: (storage: unknown): void => {
             calls.storage = storage;
@@ -197,6 +201,7 @@ describe('Designer page against a G4 Hub without every feature', () => {
         const { postedMessages, sendToPage } = await startShim(newCurrentHosts(calls));
 
         assert.deepEqual(selectUnavailableFeatures(postedMessages), []);
+        assert.ok(calls.clipboard, 'the canvas clipboard is registered');
         assert.ok(calls.storage, 'the plugins state storage is registered');
         assert.ok(calls.store, 'the toolboxes filter store is registered');
 
@@ -221,9 +226,10 @@ describe('Designer page against a G4 Hub without every feature', () => {
         assert.equal(postedMessages.filter(message => message.type === 'workflow:import').length, 1);
         assert.equal(JSON.stringify(definitions), JSON.stringify([DEFINITION]));
 
-        // Both features are reported, so the user learns why they do nothing.
+        // Every feature is reported, so the user learns why it does nothing.
         assert.deepEqual(selectUnavailableFeatures(postedMessages), [
             'saving the layout of designer plugins, such as collapsed regions',
+            'copying and pasting steps from the canvas menu',
             'saving your own toolbox filter'
         ]);
     });
@@ -296,6 +302,9 @@ interface ShimHarness {
  * page did rather than what the Hub would have done with it.
  */
 interface HostCalls {
+    /** The canvas clipboard the page registered, when the Hub takes one. */
+    clipboard: unknown;
+
     /** The manifest filters the page applied. */
     manifestFilters: unknown[];
 

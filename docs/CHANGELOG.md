@@ -2,6 +2,29 @@
 
 All notable user-visible changes to G4 Studio are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Added
+
+- The Workflow editor can disable, duplicate, and copy and paste steps, also between two bots, and has a new right-click
+  menu, with a G4 Hub that provides these features. With an older Hub the editor works as before and says once that the Hub does not support copying and
+  pasting steps.
+- The Workflow editor can show what is inside a template, with a G4 Hub that provides the feature. Click the round
+  button on a template step, or press `Enter` on it, to see the template's steps; `Esc` or the path bar over the canvas
+  leads back. The view is read-only. A bot with a template step gains `"source": "template"` in that step's
+  `sqd:options` block the next time it is saved.
+
+- The Workflow editor shows where a bot ends early, with a G4 Hub that provides the feature. A step that ends the
+  flow, such as **Stop Flow**, **Stop Automation** or **Close Browser**, has no line out of it, and the steps after it
+  in the same job are dimmed.
+- A new example bot, **Stop Automation: Data Rows**, in the Add Example Bots command. It runs once per data row and
+  stops every row from the first row that fails its check.
+
+### Fixed
+
+- **Stop** in the Workflow editor stops the whole bot, with a G4 Hub that provides the fix. Before, a bot with more
+  than one job could go on after Stop.
+
 ## 2026.12.43
 
 ### Added

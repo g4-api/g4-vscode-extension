@@ -89,6 +89,14 @@
             "platforms": []
         },
         {
+            "id": "flow/stop-automation-rows",
+            "group": "Flow",
+            "name": "Stop Automation: Data Rows",
+            "description": "Runs once per row of its data source and checks a precondition in each row. The first row that finds the page without the form runs StopAutomation, which ends the whole automation: the rest of that row, the later stage, and the rows that have not started yet.",
+            "driver": "chrome",
+            "platforms": []
+        },
+        {
             "id": "flow/stop-flow-guard",
             "group": "Flow",
             "name": "Stop Flow: Guard",
