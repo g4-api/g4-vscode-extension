@@ -318,7 +318,7 @@ export interface RecorderSettings {
 
     /**
      * The recorder's own values, which the Hub hands to the recorder when the connection opens: the overlay options
-     * of a UIA recorder, or the start values of a SAP recorder.
+     * of a UIA or Chromium recorder, or the start values of a SAP recorder.
      *
      * @remarks
      * Absent when the manifest names none of them, so the recorder's own configuration decides. A recorder that

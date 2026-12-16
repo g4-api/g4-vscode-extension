@@ -2,6 +2,19 @@
 
 All notable user-visible changes to G4 Studio are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Added
+
+- Chromium recorder cards in the settings editor have the **Element Frame, Assertions and Waits** fields the UIA cards
+  have: the target, the frame, **Offer Assertions**, **Wait Before the Chip**, **Offer Waits** and **Default Wait
+  Timeout**. They need a Chromium recorder that draws the frame and the chip. A new project sets them on its Chromium
+  recorder.
+
+### Changed
+
+- The recording guides name the chip parts **Assert** and **Wait**, as the recorders now show them.
+
 ## 2026.12.44
 
 ### Added
