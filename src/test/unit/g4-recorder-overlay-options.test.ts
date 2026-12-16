@@ -1,7 +1,7 @@
 /*
- * Unit tests for the recorder overlay options: the manifest fields of a UIA recorder entry become the `options`
- * object of the Hub start request, only the fields the manifest sets travel, and the manual start and the
- * autonomous recording request share one conversion.
+ * Unit tests for the recorder overlay options: the manifest fields of a UIA or Chromium recorder entry become the
+ * `options` object of the Hub start request, only the fields the manifest sets travel, and the manual start and
+ * the autonomous recording request share one conversion.
  */
 import * as assert from 'node:assert/strict';
 
@@ -70,6 +70,24 @@ describe('Utilities.resolveOverlayOptions', () => {
         const options = Utilities.resolveOverlayOptions({ waits: { enabled: 'no', timeoutMilliseconds: '10000' } });
 
         assert.equal(options, undefined);
+    });
+
+    it('copies the overlay fields of a Chromium entry the same way, because the options have one shape', () => {
+        // A new-project Chromium entry carries the same overlay fields as a UIA entry.
+        const options = Utilities.resolveOverlayOptions({
+            driverParameters: { driver: 'ChromeDriver' },
+            target: 'Hover',
+            frame: { enabled: true },
+            assertions: { enabled: true, waitMilliseconds: 1500 },
+            waits: { enabled: false, timeoutMilliseconds: 10000 }
+        });
+
+        assert.deepEqual(options, {
+            target: 'Hover',
+            frame: { enabled: true },
+            assertions: { enabled: true, waitMilliseconds: 1500 },
+            waits: { enabled: false, timeoutMilliseconds: 10000 }
+        });
     });
 
     it('returns nothing for an entry without overlay fields, so older manifests send the same body', () => {

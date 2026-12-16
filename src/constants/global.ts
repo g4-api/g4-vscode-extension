@@ -121,6 +121,18 @@ export class Global {
                                 "name": "SubmitForm"
                             }
                         ],
+                        "target": "Hover",
+                        "frame": {
+                            "enabled": true
+                        },
+                        "assertions": {
+                            "enabled": true,
+                            "waitMilliseconds": 1500
+                        },
+                        "waits": {
+                            "enabled": true,
+                            "timeoutMilliseconds": 10000
+                        },
                         "schema": "http",
                         "host": "localhost",
                         "port": "9956",
