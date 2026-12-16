@@ -60,17 +60,18 @@ const RECORDER_MODE_CHOICES = [
 // Tooltip shown on the per-recorder mode dropdown.
 const RECORDER_MODE_TITLE = 'This value only applies to UIA recorders and is ignored by other recorders.';
 
-// Elements the UIA recorder frames and offers assertions for. Values must match the recorder's target modes.
+// Elements the UIA and Chromium recorders frame and offer assertions for. Values must match the recorder's target
+// modes.
 const RECORDER_TARGET_CHOICES = [
     { value: 'Hover', text: 'Element under the pointer' },
     { value: 'Focused', text: 'Element with keyboard focus' },
     { value: 'Both', text: 'Whichever changed last' }
 ];
 
-// Shortest dwell the UIA recorder accepts before it offers the assertion chip; shorter values are raised to it.
+// Shortest dwell a recorder accepts before it offers the assertion chip; shorter values are raised to it.
 const RECORDER_WAIT_MINIMUM_MILLISECONDS = 250;
 
-// Shortest wait timeout the UIA recorder accepts; it rejects zero or less and has no upper limit.
+// Shortest wait timeout a recorder accepts; it rejects zero or less and has no upper limit.
 const RECORDER_WAIT_TIMEOUT_MINIMUM_MILLISECONDS = 1;
 
 // Interpreters offered for a recorder's pre/post scripts. Values must match the shells the
@@ -2258,6 +2259,25 @@ function testDockerSandbox(manifest) {
 }
 
 /**
+ * Tests whether a recorder driver belongs to a recorder that draws the element frame and offers assertions and waits.
+ *
+ * Behavior:
+ * - The UIA recorder draws the overlay on the desktop and the Chromium recorder draws it inside the page.
+ * - A Chromium recorder is recognized the way the Hub recognizes it: its driver name contains "chrome".
+ * - Android and SAP recorders have no overlay.
+ *
+ * @param {string|undefined} driver - Recorder driver value from the manifest.
+ * @returns {boolean} True for UiaDriver and for a Chromium driver such as ChromeDriver.
+ */
+function testOverlayRecorderDriver(driver) {
+    // Read a missing driver as no driver, so an unfinished card shows no overlay fields.
+    const driverName = typeof driver === 'string' ? driver : '';
+    const isChromiumRecorder = driverName.toLowerCase().includes('chrome');
+
+    return testUiaRecorderDriver(driverName) || isChromiumRecorder;
+}
+
+/**
  * Tests whether a recorder driver is UIA.
  *
  * @param {string|undefined} driver - Recorder driver value from the manifest.
@@ -3223,8 +3243,9 @@ function writeRecorderCard(recorder, index) {
     const postScriptReason = isPostFlagged ? getUnsafeScriptReason(recorder?.postScript?.script) : '';
     const scriptAttributes = (phase) => ({ recorderIndex: index, phase });
 
-    // Only UIA recorders draw the frame and offer assertions, so other recorder families get no overlay fields.
-    const overlayFields = isUiaRecorder
+    // Only UIA and Chromium recorders draw the frame and offer assertions, so other recorder families get no overlay
+    // fields.
+    const overlayFields = testOverlayRecorderDriver(recorder?.driverParameters?.driver)
         ? writeRecorderOverlayFields(base)
         : '';
 
@@ -3370,11 +3391,12 @@ function writeRecorderCard(recorder, index) {
 }
 
 /**
- * Builds the "Element Frame, Assertions and Waits" fields of a UIA recorder card: the targeted element, the frame
- * switch, the assertion switch, the wait before the chip appears, the wait switch and the default wait timeout.
+ * Builds the "Element Frame, Assertions and Waits" fields of a UIA or Chromium recorder card: the targeted element,
+ * the frame switch, the assertion switch, the wait before the chip appears, the wait switch and the default wait
+ * timeout.
  *
  * Behavior:
- * - Rendered only for UIA recorders; other recorder families have no overlay.
+ * - Rendered only for UIA and Chromium recorders; other recorder families have no overlay.
  * - The values are sent to the recorder through the Hub when recording starts. A field removed from the manifest is
  *   not sent, so the recorder's own assertions.json decides it; an empty number removes the setting.
  * - The default wait timeout has no upper limit, because some applications take many minutes to finish a step.
@@ -3400,7 +3422,7 @@ function writeRecorderOverlayFields(base) {
         ${writeToggle({
         path: `${base}.assertions.enabled`,
         label: 'Offer Assertions',
-        hint: 'Shows a "+ Assert" part on the chip above the target after the pointer rests on it. It opens a builder that records an assertion step.'
+        hint: 'Shows a "Assert" part on the chip above the target after the pointer rests on it. It opens a builder that records an assertion step.'
     })}
         ${writeText({
         path: `${base}.assertions.waitMilliseconds`,
@@ -3414,7 +3436,7 @@ function writeRecorderOverlayFields(base) {
         ${writeToggle({
         path: `${base}.waits.enabled`,
         label: 'Offer Waits',
-        hint: 'Shows a "+ Wait" part on the chip. It opens the same builder in wait mode, which records a WaitFlow step that holds replay until the condition is met.'
+        hint: 'Shows a "Wait" part on the chip. It opens the same builder in wait mode, which records a WaitFlow step that holds replay until the condition is met.'
     })}
         ${writeText({
         path: `${base}.waits.timeoutMilliseconds`,
