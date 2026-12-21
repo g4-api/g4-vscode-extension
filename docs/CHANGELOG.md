@@ -2,6 +2,14 @@
 
 All notable user-visible changes to G4 Studio are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Fixed
+
+- Suspending a recorder in the **G4 Recorder** view no longer empties the **Servers** list. The row stays, its light
+  turns amber, and the button changes to Resume. A row that fails to draw now shows a message and no longer hides the
+  other rows.
+
 ## 2026.12.45
 
 ### Added
