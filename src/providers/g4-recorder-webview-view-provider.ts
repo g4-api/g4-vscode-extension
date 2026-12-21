@@ -723,6 +723,8 @@ export class G4RecorderViewProvider implements vscode.WebviewViewProvider {
 						}
 						
 						for (const server of servers) {
+							// One row that fails to draw must not blank the whole list, so every row is built on its own.
+							try {
 							const row = document.createElement('div');
 							row.className = 'server';
 
@@ -741,7 +743,7 @@ export class G4RecorderViewProvider implements vscode.WebviewViewProvider {
 
 							if (server.ok && server.suspended) {
 								bulbClass = ' suspended';
-								bulbTitle = G4BrandingService.getText('Recording paused: suspended by the {hub}');
+								bulbTitle = ${JSON.stringify(G4BrandingService.getText('Recording paused: suspended by the {hub}'))};
 							} else if (server.ok) {
 								bulbClass = ' on';
 								bulbTitle = 'Recording';
@@ -800,6 +802,13 @@ export class G4RecorderViewProvider implements vscode.WebviewViewProvider {
 							row.appendChild(suspendBtn);
 
 							serversElement.appendChild(row);
+							} catch (error) {
+								// Show the failure in place of the row so the list, the footer, and the other rows keep working.
+								const failedRow = document.createElement('div');
+								failedRow.className = 'small';
+								failedRow.textContent = 'Could not show recorder ' + server.url + ': ' + (error && error.message ? error.message : 'unknown error');
+								serversElement.appendChild(failedRow);
+							}
 						}
 
 						const time = new Date();
