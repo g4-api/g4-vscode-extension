@@ -135,10 +135,10 @@ Take control of a recording: choose a capture mode, pause one recorder, run scri
 - Start, suspend, resume, and stop a session from the G4 Recorder panel
 - Run a script before and after a recording and add it to the flow
 - Record a desktop app and a browser in one session
-- Know where the Hub stops building a flow for SAP
+- Record an SAP GUI session and replay it through the SAP Driver Server
 - Record an Android app and replay it through Appium
 
-**Format:** 8 modules · troubleshooting · ~55 minutes · intermediate
+**Format:** 9 modules · troubleshooting · ~70 minutes · intermediate
 
 👉 **[Start Record an App »](record-an-app/README.md)**
 

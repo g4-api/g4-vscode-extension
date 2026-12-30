@@ -156,7 +156,7 @@ The driver each recorder uses to *talk to* the target while watching the user. T
 - **`sap:options`** — empty means the driver server picks the session. To pick one, open `http://localhost:5556/sap/sessions` while you are logged on, and copy its `systemName` and `client` (or its `sessionPath`) into `sap:options`, for example `{ "systemName": "DEV", "client": "100" }`.
 - The SAP recorder runs on Windows only. With `useSandbox` on, G4 starts it from `<sandbox>\bot-utilities\sap-recorder-win-x64`; on Linux and macOS it is skipped.
 
-> **📝 Note:** The Hub does not record with a SAP driver yet. If you switch the SAP recorder on and press **Start**, the Hub refuses it with `Recorder driver must be AndroidDriver, ChromeDriver or UiaDriver.` [Record an App, Module 7](../record-an-app/07-record-sap-and-where-flow-generation-stops.md) explains why.
+[Record an App, Module 7](../record-an-app/07-record-an-sap-app.md) walks through a whole SAP session.
 
 **Swing recorder** (Java Swing on Windows, Linux or macOS, port `9959`) — records one Java application with all of its windows. Its driver parameters are the values the flow replays with on the Swing Driver Server, and `swing:options` names the application:
 
@@ -326,7 +326,7 @@ step with a timeout, which the Hub writes as a `WaitFlow` action that holds repl
 
 - [ ] Top-level `enabled` is `true`, and each recorder you record with has `enabled: true` (a new project ships them all off)
 - [ ] `useSandbox` is `true` if you want G4 to start the bundled recorders for you
-- [ ] Each recorder's `host`/`port` matches where its service listens (`9955` UIA, `9956` Chromium, `9957` SAP, `9958` Android)
+- [ ] Each recorder's `host`/`port` matches where its service listens (`9955` UIA, `9956` Chromium, `9957` SAP, `9958` Android, `9959` Swing)
 - [ ] `thinkTimeSettings` fits the app — a range, a constant (`min == max`), or disabled for speed
 - [ ] `mode` is the one you want (`standard`, `user32` or `coordinate`), and `useOffset` is on only for `user32`
 - [ ] Any pre- or post-script uses a `shell` your machine has, and exits with `0`
