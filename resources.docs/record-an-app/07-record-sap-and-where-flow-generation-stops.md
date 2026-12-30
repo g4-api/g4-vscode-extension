@@ -2,7 +2,7 @@
 
 [⬅ Back to overview](README.md) · [⬅ Module 6](06-name-your-recorded-steps.md)
 
-**Where you are:** Module 7 of 8
+**Where you are:** Module 7 of 9
 
 ⏱️ **About 4 minutes**
 

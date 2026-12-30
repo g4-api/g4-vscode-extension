@@ -2,7 +2,7 @@
 
 [⬅ Back to overview](README.md)
 
-**Where you are:** Module 1 of 8
+**Where you are:** Module 1 of 9
 
 ⏱️ **About 8 minutes**
 
@@ -41,7 +41,7 @@ Below the switches you see one card for each recorder. Click **+ Add Machine** t
 
 ## Step 2: Tell the recorders apart
 
-A recorder is chosen by its driver. A new project comes with four, and all four start switched off. Turn on **Enabled** on the card you record with:
+A recorder is chosen by its driver. A new project comes with five, and all five start switched off. Turn on **Enabled** on the card you record with:
 
 | Recorder | Driver | Default port | What it watches |
 | --- | --- | --- | --- |
@@ -49,6 +49,7 @@ A recorder is chosen by its driver. A new project comes with four, and all four 
 | Browser | `ChromeDriver` | 9956 | A Chrome window that the recorder launches for you |
 | SAP | `SapDriver` | 9957 | A SAP GUI for Windows session. The Hub does not record with it yet; see Module 7 |
 | Android | `AndroidDriver` | 9958 | An Android device or emulator, through a recorder app the service installs for you |
+| Swing | `SwingDriver` | 9959 | A Java Swing application on Windows, Linux or macOS; see [Module 9](09-record-a-swing-app.md) |
 
 Each card shows the driver in its title, for example `machine-a - UiaDriver`. Open a card to see its fields:
 
