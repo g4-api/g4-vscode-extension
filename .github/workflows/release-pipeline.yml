@@ -53,6 +53,11 @@ jobs:
     needs:
       - new-version
 
+    # The Marketplace trusts this workflow through a GitHub identity token, so no access token is stored.
+    permissions:
+      contents: read
+      id-token: write
+
     steps:
     - name: Checkout Repository
       uses: actions/checkout@v4
@@ -97,7 +102,7 @@ jobs:
 
     - name: Publish Package to VSCode Marketplace
       shell: pwsh
-      run: vsce publish -p ${{ secrets.VSCODE_MARKETPLACE_KEY }} --allow-proposed-apis treeViewActiveItem extensionRuntime
+      run: vsce publish --oidc --allow-proposed-apis treeViewActiveItem extensionRuntime
 
     - name: Copy Final VSIX Package to Artifacts Directory
       shell: pwsh

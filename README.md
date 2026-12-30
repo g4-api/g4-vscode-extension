@@ -2,7 +2,7 @@
 
 **Design, run, and record automations visually — right inside VS Code.**
 
-[![Build, Pack & Release G4™ VSCode Extension](https://github.com/g4-api/g4-vscode-extension/actions/workflows/pipeline.yaml/badge.svg)](https://github.com/g4-api/g4-vscode-extension/actions/workflows/pipeline.yaml)
+[![Build, Pack & Release G4™ VSCode Extension](https://github.com/g4-api/g4-vscode-extension/actions/workflows/release-pipeline.yml/badge.svg)](https://github.com/g4-api/g4-vscode-extension/actions/workflows/release-pipeline.yml)
 
 [![VS Marketplace](https://img.shields.io/badge/VS%20Marketplace-Install-007ACC?logo=visualstudiocode&logoColor=white)](https://marketplace.visualstudio.com/items?itemName=g4-api.g4-engine-client)
 ![License](https://img.shields.io/github/license/g4-api/g4-vscode-extension)
