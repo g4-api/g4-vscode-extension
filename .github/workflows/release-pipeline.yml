@@ -38,7 +38,11 @@ jobs:
     - name: Parse Build Version for GitHub Tag
       id: parse-version
       shell: pwsh
-      run: echo "version=$(Get-Date -Format 'yyyy.M').${{ github.run_number }}" >> $env:GITHUB_OUTPUT
+      run: |
+        # GitHub counts runs per workflow file. The former pipeline.yaml ended at run 48, so continue from there
+        # to keep every new version higher than the published ones.
+        $buildNumber = ${{ github.run_number }} + 48
+        echo "version=$(Get-Date -Format 'yyyy.M').$buildNumber" >> $env:GITHUB_OUTPUT
 
     - name: Validate Version ${{ steps.parse-version.outputs.version }}
       id: validate-version
