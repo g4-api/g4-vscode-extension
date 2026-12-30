@@ -75,4 +75,4 @@ The G4 agent skill `g4-visual-recording` records through the Hub Recordings API,
 
 ---
 
-**Next up** 👉 [Module 7: Record SAP and where flow generation stops](07-record-sap-and-where-flow-generation-stops.md)
+**Next up** 👉 [Module 7: Record an SAP app](07-record-an-sap-app.md)

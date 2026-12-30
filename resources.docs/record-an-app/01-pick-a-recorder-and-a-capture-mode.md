@@ -47,7 +47,7 @@ A recorder is chosen by its driver. A new project comes with five, and all five 
 | --- | --- | --- | --- |
 | Desktop | `UiaDriver` | 9955 | Any Windows application, through UI Automation |
 | Browser | `ChromeDriver` | 9956 | A Chrome window that the recorder launches for you |
-| SAP | `SapDriver` | 9957 | A SAP GUI for Windows session. The Hub does not record with it yet; see Module 7 |
+| SAP | `SapDriver` | 9957 | An SAP GUI for Windows session; see [Module 7](07-record-an-sap-app.md) |
 | Android | `AndroidDriver` | 9958 | An Android device or emulator, through a recorder app the service installs for you |
 | Swing | `SwingDriver` | 9959 | A Java Swing application on Windows, Linux or macOS; see [Module 9](09-record-a-swing-app.md) |
 

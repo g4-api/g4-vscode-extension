@@ -77,9 +77,9 @@ Find the message or symptom in the table, then read its card. Each card gives th
 
 ## Failed to start recording: REASON
 
-- **Cause:** The Hub refused the start. Common reasons are `Recorder driver must be AndroidDriver, ChromeDriver or UiaDriver.` (see [Module 7](07-record-sap-and-where-flow-generation-stops.md)) and `Recorder mode must be standard, user32, or coordinate.`.
+- **Cause:** The Hub refused the start. Common reasons are `Recorder driver must be AndroidDriver, ChromeDriver, SapDriver, SwingDriver or UiaDriver.`, which an older Hub sends for a recorder it does not know, `A SAP recorder records in standard mode only; user32 and coordinate are not supported.`, and `Recorder mode must be standard, user32, or coordinate.`.
 - **Check:** Read the reason after the colon.
-- **Fix:** Correct the recorder card named by the reason, then **Save** and start again.
+- **Fix:** Correct the recorder card named by the reason, or update the Hub, then **Save** and start again.
 - **Source:** `src/commands/start-recorder.ts:372`
 
 ## Failed to stop recording: REASON

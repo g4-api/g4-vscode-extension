@@ -11,6 +11,11 @@ All notable user-visible changes to G4 Studio are listed here. The format follow
 - With **Use Sandbox** on, Studio starts the Swing recorder from `bot-utilities\swing-recorder-x64`, on every system.
 - A new module of the **Record an App** guide shows how to record a Swing application and replay the flow.
 
+### Fixed
+
+- Module 7 of the **Record an App** guide shows how to record an SAP GUI session and replay the flow. The guide said
+  that the Hub refuses SAP recordings, which is no longer true.
+
 ## 2026.12.46
 
 ### Fixed
