@@ -106,7 +106,7 @@ export class G4DockerSandboxService {
      */
     public static testContainerRecorder(recorders: DockerSessionRecorder[] | null | undefined): boolean {
         // KNOWN LIMIT, DELIBERATE: only the Chromium recorder can run inside the Docker sandbox. The desktop (UIA),
-        // SAP and Android recorders need a Windows desktop or a device, which the compose stack does not provide.
+        // SAP, Swing and Android recorders need a desktop or a device, which the compose stack does not provide.
         // Keep this check on the Chromium recorder until those platforms are technically able to run in a
         // container. Do not widen it to other recorders, and do not remove it, before that support exists.
         return (recorders ?? []).some(recorder => recorder?.driverParameters?.driver === this._chromeDriverName);

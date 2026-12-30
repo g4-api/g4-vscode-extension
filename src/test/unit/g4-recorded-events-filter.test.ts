@@ -249,7 +249,7 @@ describe('New project manifest excluded events', () => {
     it('ships every recorder switched off, so a new project records nothing until one is switched on', () => {
         const recorders: any[] = Global.BASE_MANIFEST.settings.recorderSettings.recorders;
 
-        assert.deepEqual(recorders.map((recorder) => recorder.driverParameters?.driver), ['UiaDriver', 'ChromeDriver', 'SapDriver', 'AndroidDriver']);
+        assert.deepEqual(recorders.map((recorder) => recorder.driverParameters?.driver), ['UiaDriver', 'ChromeDriver', 'SapDriver', 'AndroidDriver', 'SwingDriver']);
         assert.ok(recorders.every((recorder) => recorder.enabled === false));
         assert.equal(Global.BASE_MANIFEST.settings.recorderSettings.enabled, true);
     });
@@ -273,6 +273,16 @@ describe('New project manifest excluded events', () => {
         assert.equal(alwaysMatch?.platformName, 'android');
         assert.equal(alwaysMatch?.['appium:automationName'], 'UiAutomator2');
         assert.ok('appium:appPackage' in alwaysMatch);
+    });
+
+    it('ships the Swing recorder on port 9959 with the swing-driver-server endpoint and an application to fill in', () => {
+        const recorders: any[] = Global.BASE_MANIFEST.settings.recorderSettings.recorders;
+        const swing = recorders.find((item) => item.driverParameters?.driver === 'SwingDriver');
+
+        assert.equal(swing?.enabled, false);
+        assert.equal(swing?.port, '9959');
+        assert.equal(swing?.driverParameters?.driverBinaries, 'http://localhost:5557');
+        assert.deepEqual(swing?.driverParameters?.capabilities?.alwaysMatch, { 'swing:options': { app: '' } });
     });
 
     it('leaves the DOM context out of the flow on every recorder', () => {

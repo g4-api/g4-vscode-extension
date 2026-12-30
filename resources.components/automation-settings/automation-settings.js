@@ -336,7 +336,7 @@ globalThis.INITIAL = copyValue(globalThis.STATE);
 globalThis.DRIVERS = null;
 
 // Shown when the engine can't be reached so the form stays usable.
-globalThis.FALLBACK_DRIVERS = ['ChromeDriver', 'UiaDriver', 'AndroidDriver', 'IosDriver', 'SapDriver', 'SimulatorDriver'];
+globalThis.FALLBACK_DRIVERS = ['ChromeDriver', 'UiaDriver', 'AndroidDriver', 'IosDriver', 'SapDriver', 'SimulatorDriver', 'SwingDriver'];
 
 // Raw README that hosts the free development-license token. The token
 // lives in a ```none code block right under the "Development License"
@@ -2264,7 +2264,7 @@ function testDockerSandbox(manifest) {
  * Behavior:
  * - The UIA recorder draws the overlay on the desktop and the Chromium recorder draws it inside the page.
  * - A Chromium recorder is recognized the way the Hub recognizes it: its driver name contains "chrome".
- * - Android and SAP recorders have no overlay.
+ * - Android, SAP and Swing recorders have no overlay.
  *
  * @param {string|undefined} driver - Recorder driver value from the manifest.
  * @returns {boolean} True for UiaDriver and for a Chromium driver such as ChromeDriver.

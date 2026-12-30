@@ -171,6 +171,13 @@ export class G4RecorderSandboxService {
             return 'G4.Recorders.Sap.dll';
         }
 
+        // Swing recorders use the Java Swing recorder host, which runs on every system.
+        const isSwingRecorder = normalizedDriver.includes('swing');
+
+        if (isSwingRecorder) {
+            return 'G4.Recorders.Swing.dll';
+        }
+
         // UIA recorders use the UI Automation recorder process.
         const isUiaRecorder = normalizedDriver.includes('uia');
 
@@ -218,6 +225,11 @@ export class G4RecorderSandboxService {
         // The SAP recorder ships as a Windows-only bundle, because SAP GUI for Windows is what it records.
         if (recorderFileName === 'G4.Recorders.Sap.dll') {
             return [path.join(sandboxPath, 'bot-utilities', 'sap-recorder-win-x64')];
+        }
+
+        // The Swing recorder ships in its own bundle, because it brings the agent for the Java application.
+        if (recorderFileName === 'G4.Recorders.Swing.dll') {
+            return [path.join(sandboxPath, 'bot-utilities', 'swing-recorder-x64')];
         }
 
         // Chromium recorder assets are expected in the chromium recorder bundle.

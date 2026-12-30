@@ -31,6 +31,7 @@ describe('G4RecorderSandboxService recorder lookup', () => {
         assert.equal(lookup.getSandboxRecorderFileName('UiaDriver'), 'G4.Recorders.Uia.dll');
         assert.equal(lookup.getSandboxRecorderFileName(' AndroidDriver '), 'G4.Recorders.Android.dll');
         assert.equal(lookup.getSandboxRecorderFileName('SapDriver'), 'G4.Recorders.Sap.dll');
+        assert.equal(lookup.getSandboxRecorderFileName('SwingDriver'), 'G4.Recorders.Swing.dll');
         assert.equal(lookup.getSandboxRecorderFileName('IosDriver'), '');
     });
 
@@ -48,10 +49,18 @@ describe('G4RecorderSandboxService recorder lookup', () => {
         assert.deepEqual(directories, [path.join(sandboxPath, 'bot-utilities', 'sap-recorder-win-x64')]);
     });
 
+    it('looks for the Swing recorder in its own sandbox bundle', () => {
+        const sandboxPath = path.join('C:', 'g4-sandbox');
+        const directories = lookup.getSandboxRecorderDirectories(sandboxPath, 'G4.Recorders.Swing.dll');
+
+        assert.deepEqual(directories, [path.join(sandboxPath, 'bot-utilities', 'swing-recorder-x64')]);
+    });
+
     it('starts the SAP recorder only on Windows, and every other recorder anywhere', () => {
         assert.equal(lookup.getSandboxRecorderPlatformIssue('G4.Recorders.Sap.dll', 'win32'), '');
         assert.match(lookup.getSandboxRecorderPlatformIssue('G4.Recorders.Sap.dll', 'linux'), /runs only on Windows/);
         assert.match(lookup.getSandboxRecorderPlatformIssue('G4.Recorders.Sap.dll', 'darwin'), /runs only on Windows/);
         assert.equal(lookup.getSandboxRecorderPlatformIssue('G4.Recorders.Android.dll', 'linux'), '');
+        assert.equal(lookup.getSandboxRecorderPlatformIssue('G4.Recorders.Swing.dll', 'darwin'), '');
     });
 });

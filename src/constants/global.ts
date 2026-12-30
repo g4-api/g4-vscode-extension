@@ -254,6 +254,47 @@ export class Global {
                             "script": "",
                             "addToAutomationFlow": false
                         }
+                    },
+                    {
+                        "enabled": false,
+                        "mode": "standard",
+                        "useOffset": false,
+                        "excludeDomContext": true,
+                        "excludeEvents": [],
+                        "schema": "http",
+                        "host": "localhost",
+                        "port": "9959",
+                        "driverParameters": {
+                            "capabilities": {
+                                "alwaysMatch": {
+                                    "swing:options": {
+                                        "app": ""
+                                    }
+                                }
+                            },
+                            "driver": "SwingDriver",
+                            "driverBinaries": "http://localhost:5557",
+                            "firstMatch": [
+                                {}
+                            ]
+                        },
+                        "thinkTimeSettings": {
+                            "enabled": false,
+                            "maxThinkTime": 10000,
+                            "minThinkTime": 3000
+                        },
+                        "preScript": {
+                            "enabled": false,
+                            "shell": "powershell",
+                            "script": "",
+                            "addToAutomationFlow": false
+                        },
+                        "postScript": {
+                            "enabled": false,
+                            "shell": "powershell",
+                            "script": "",
+                            "addToAutomationFlow": false
+                        }
                     }
                 ]
             },

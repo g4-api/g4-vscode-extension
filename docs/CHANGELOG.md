@@ -2,6 +2,15 @@
 
 All notable user-visible changes to G4 Studio are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Added
+
+- Java Swing applications can be recorded. A new project has a fifth recorder card, `SwingDriver` on port `9959`, which
+  is off like the others. It needs a Hub and a sandbox that include the Swing recorder.
+- With **Use Sandbox** on, Studio starts the Swing recorder from `bot-utilities\swing-recorder-x64`, on every system.
+- A new module of the **Record an App** guide shows how to record a Swing application and replay the flow.
+
 ## 2026.12.46
 
 ### Fixed

@@ -80,7 +80,7 @@ describe('G4DockerSandboxService manifest defaults', () => {
 
         G4DockerSandboxService.setManifestDefaults(manifest);
 
-        for (const driverName of ['UiaDriver', 'SapDriver']) {
+        for (const driverName of ['UiaDriver', 'SapDriver', 'SwingDriver']) {
             assert.deepEqual(getRecorder(manifest, driverName), getRecorder(packagedManifest, driverName));
         }
     });

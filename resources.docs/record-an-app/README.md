@@ -50,6 +50,7 @@ Work through these in order. Each one builds on the previous.
 | 6 | [Name your recorded steps](06-name-your-recorded-steps.md) | Replace default step names with readable ones | ~5 min |
 | 7 | [Record SAP and where flow generation stops](07-record-sap-and-where-flow-generation-stops.md) | See what the SAP recorder does and what the Hub refuses | ~4 min |
 | 8 | [Record an Android app](08-record-an-android-app.md) | Prepare a device and Appium, record a session, and replay it | ~15 min |
+| 9 | [Record a Java Swing app](09-record-a-swing-app.md) | Name the application, record a session, and replay it | ~10 min |
 
 **Stuck along the way?** See [Troubleshooting](troubleshooting.md).
 
