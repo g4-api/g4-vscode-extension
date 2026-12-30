@@ -444,7 +444,7 @@ export interface HubRecorderChoice {
     /** The recorder's address, shown as a hint. */
     baseUrl: string;
 
-    /** The recorder family: uia, sap, chromium, or android. */
+    /** The recorder family: uia, sap, swing, chromium, or android. */
     kind: string;
 
     /** The registered name the run request takes. */

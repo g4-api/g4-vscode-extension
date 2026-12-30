@@ -2,7 +2,7 @@
 
 [⬅ Back to overview](README.md) · [⬅ Module 7](07-record-sap-and-where-flow-generation-stops.md)
 
-**Where you are:** Module 8 of 8
+**Where you are:** Module 8 of 9
 
 ⏱️ **About 15 minutes**
 
@@ -224,11 +224,6 @@ The flow carries the card's driver parameters, so it replays on the Appium endpo
 
 ---
 
-## 🎉 You did it
+**Next up** 👉 [Module 9: Record a Java Swing app](09-record-a-swing-app.md)
 
-You can now choose a capture mode, pause and resume, run scripts around a session, record two machines at once, name the steps, and record and replay an Android app. From here:
-
-- Replay a recording and publish it with [Publish a Flow](../g4-learning.md)
-- Look up every recorder setting in [Configure `manifest.json`](../g4-learning.md)
-
-Or go **back to** [the overview](README.md).
+[⬅ Back to overview](README.md)

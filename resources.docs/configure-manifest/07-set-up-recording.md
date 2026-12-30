@@ -4,10 +4,10 @@
 
 ⏱️ **About 6 minutes**
 
-The recorder is how G4 **watches a user click around a desktop application** and turns those actions into a workflow it can replay later. `settings.recorderSettings` configures it. Out of the box it defines **four** recorders — a UIA (desktop) recorder on port `9955`, a Chromium (browser) recorder on port `9956`, a SAP recorder on port `9957`, and an Android recorder on port `9958`. All four start **switched off**: turn on the ones you record with.
+The recorder is how G4 **watches a user click around a desktop application** and turns those actions into a workflow it can replay later. `settings.recorderSettings` configures it. Out of the box it defines **five** recorders — a UIA (desktop) recorder on port `9955`, a Chromium (browser) recorder on port `9956`, a SAP recorder on port `9957`, an Android recorder on port `9958`, and a Swing recorder on port `9959`. All five start **switched off**: turn on the ones you record with.
 
-> **Docker sandbox:** only the Chromium recorder runs inside the Docker sandbox. The desktop (UIA), SAP and Android
-> recorders run on a Windows machine or a device outside it, until running them in a container is technically
+> **Docker sandbox:** only the Chromium recorder runs inside the Docker sandbox. The desktop (UIA), SAP, Swing and
+> Android recorders run on a machine or a device outside it, until running them in a container is technically
 > possible.
 
 ```json
@@ -15,7 +15,7 @@ The recorder is how G4 **watches a user click around a desktop application** and
     "enabled": true,
     "disableChromeNetworkSandbox": false,
     "useSandbox": false,
-    "recorders": [ { "...": "UIA on 9955, off" }, { "...": "Chromium on 9956, off" }, { "...": "SAP on 9957, off" }, { "...": "Android on 9958, off" } ]
+    "recorders": [ { "...": "UIA on 9955, off" }, { "...": "Chromium on 9956, off" }, { "...": "SAP on 9957, off" }, { "...": "Android on 9958, off" }, { "...": "Swing on 9959, off" } ]
 }
 ```
 
@@ -33,7 +33,7 @@ In this module, you will:
 - **`enabled`** — the master on/off switch for *all* recorders. If `false`, no recording happens no matter what's inside the list.
 - **`useSandbox`** — when `true`, G4 **auto-starts the bundled recorder services from your sandbox** for you (this is the manifest form of the **Use Sandbox** toggle in the recorder panel). Set it `false` when you run the recorder service yourself, locally or on another machine.
 - **`disableChromeNetworkSandbox`** — when `true`, the Chromium recorder starts Chrome **without its network sandbox** (it adds `--disable-features=NetworkServiceSandbox` to the browser arguments at Start; your manifest is not changed). Leave it `false` unless every page in the recorder's Chrome stays blank; that happens when Chrome cannot read its own folder from its sandbox. This is the manifest form of the **Chrome Network Sandbox Off** toggle in the recorder panel.
-- **`recorders`** — an array of recorder definitions. Each entry describes one **machine/target** and has its own `enabled` flag, so you can turn each on or off individually. The defaults are a **UIA**, a **Chromium**, a **SAP** and an **Android** recorder, each with `enabled: false`. Until you set one to `true`, **Start** in the recorder panel says `No recorder is enabled. Enable a recorder in the G4 settings first.`
+- **`recorders`** — an array of recorder definitions. Each entry describes one **machine/target** and has its own `enabled` flag, so you can turn each on or off individually. The defaults are a **UIA**, a **Chromium**, a **SAP**, an **Android** and a **Swing** recorder, each with `enabled: false`. Until you set one to `true`, **Start** in the recorder panel says `No recorder is enabled. Enable a recorder in the G4 settings first.`
 
 **When to use multiple recorders:**
 
@@ -157,6 +157,25 @@ The driver each recorder uses to *talk to* the target while watching the user. T
 - The SAP recorder runs on Windows only. With `useSandbox` on, G4 starts it from `<sandbox>\bot-utilities\sap-recorder-win-x64`; on Linux and macOS it is skipped.
 
 > **📝 Note:** The Hub does not record with a SAP driver yet. If you switch the SAP recorder on and press **Start**, the Hub refuses it with `Recorder driver must be AndroidDriver, ChromeDriver or UiaDriver.` [Record an App, Module 7](../record-an-app/07-record-sap-and-where-flow-generation-stops.md) explains why.
+
+**Swing recorder** (Java Swing on Windows, Linux or macOS, port `9959`) — records one Java application with all of its windows. Its driver parameters are the values the flow replays with on the Swing Driver Server, and `swing:options` names the application:
+
+```json
+"driverParameters": {
+    "capabilities": {
+        "alwaysMatch": {
+            "swing:options": {
+                "app": "C:\\orders\\orders.jar"
+            }
+        }
+    },
+    "driver": "SwingDriver",
+    "driverBinaries": "http://localhost:5557",
+    "firstMatch": [ {} ]
+}
+```
+
+[Record an App, Module 9](../record-an-app/09-record-a-swing-app.md) lists the other options and walks through a whole Swing session.
 
 - **`uia:options.label`** — a friendly name for a UIA target (used in reports); change it to something like `accounting-pc`.
 - **`goog:chromeOptions.binary`** — the Chrome executable to launch; the sandbox fills this in for you.
