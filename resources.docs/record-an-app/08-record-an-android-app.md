@@ -1,6 +1,6 @@
 # Module 8: Record an Android app
 
-[⬅ Back to overview](README.md) · [⬅ Module 7](07-record-sap-and-where-flow-generation-stops.md)
+[⬅ Back to overview](README.md) · [⬅ Module 7](07-record-an-sap-app.md)
 
 **Where you are:** Module 8 of 9
 
